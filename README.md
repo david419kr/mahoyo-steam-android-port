@@ -33,8 +33,6 @@ These are observations from tested devices, not minimum requirements. Performanc
 
 Once installed, the game works **fully offline**, with no periodic Steam sign-in. If a download is interrupted, sign in again and choose **Download from Steam** to resume.
 
-Steam 1.2 includes Japanese, English, Korean, Simplified Chinese and Traditional Chinese. The game follows your device language by default. If you already have the game installed, choose **Update game data** at launch and sign in to Steam. You can also update later in Settings. Saves and unlocks carry over.
-
 ### Using Steam Mobile on the same phone?
 
 You can display the login QR on another screen:
@@ -44,6 +42,12 @@ You can display the login QR on another screen:
 3. On your phone, tap **Open Steam authenticator**, scan the QR on the other screen and approve the sign-in.
 
 The QR refreshes automatically. The **?** button next to QR sharing explains the steps in the app.
+
+## Official Korean support
+
+Steam version 1.2 adds **official Korean** alongside Japanese, English, Simplified Chinese and Traditional Chinese. New installations include all five languages. The game follows your device language by default. To change it, go to **Settings → Game → Language**.
+
+If you already have version 1.1 installed, choose **Update game data** at launch and sign in to Steam. You can also update later under **Settings → Game → Game data and installation**. Your saves and unlocks carry over.
 
 ## Controls
 
@@ -63,6 +67,17 @@ In **Settings → Display**, choose the original 16:9 view (fit the complete ima
 
 In History, use the rewind button and confirm to return to that dialogue scene. History stored in existing saves is supported too. Save files are not overwritten. Restoration may take a moment; if the destination cannot be verified, your current progress is kept.
 
+## Steam Cloud save sync
+
+With Steam version 1.2, you can save on Android and continue on PC, or vice versa.
+
+1. Choose **Enable sync** at launch or turn on **Settings → Game → Steam Cloud**. Sign in with the Steam account you used to install the game.
+2. The app syncs automatically at launch and when you save. To sync manually, tap **Sync saves** on the title, Save or Load screen.
+
+Sync covers supported dialogue checkpoints in manual slots 1–12 and shared unlocks. If both devices changed the same slot, the app keeps both saves when a free slot is available. Deletions stay local. Scene effects and dialogue history may differ between devices.
+
+You can still play offline. For automatic sync, the app stores an encrypted Steam sign-in token on this device. Turning off Steam Cloud deletes the token.
+
 ## Updates and save backups
 
 Update checks are enabled by default and run once at launch. Offline checks are silently skipped. You can skip one version or turn notifications off, and use **Settings → Game** to check manually or reset those preferences. Updates come from GitHub releases; the app verifies the APK package and signing certificate before opening Android’s installation confirmation.
@@ -70,10 +85,6 @@ Update checks are enabled by default and run once at launch. Offline checks are 
 Use **Export ZIP** and **Import ZIP** in the Save/Load header to back up manual slots, thumbnails and shared progress. Import uses empty slots first and shows the exact slots to be overwritten if there is not enough room. Image, clear and achievement unlocks are merged; existing settings and navigation state are preserved. Export a ZIP before uninstalling or clearing app storage. Hold an occupied slot to delete only that save and its thumbnail; two irreversible-deletion confirmations are required. Shared progress is kept.
 
 Saves are kept on this device. Uninstalling the app or clearing its storage removes its installed data and saves.
-
-**Steam Cloud (experimental)** is optional for Steam 1.2. Back up both devices before enabling it. The app syncs supported manual saves in the first 12 slots and shared unlocks at launch and when you save. If both copies changed, it uses free slots where possible. Deletions stay local. Scene effects and dialogue history may differ.
-
-Sign in with the account used to install the game. For automatic sync, the app stores an encrypted sign-in token on this device. Turning off Steam Cloud in Settings deletes the token. You can still play offline.
 
 This is an unofficial project, not affiliated with the game’s publisher or Valve. Game files are downloaded using your own Steam account.
 
