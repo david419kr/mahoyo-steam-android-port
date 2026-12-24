@@ -100,6 +100,15 @@ void Machine::rebindModuleStrings(const std::map<std::string,size_t>& prefixes) 
 int32_t Machine::pop() { if(stack_.empty()) throw Error("VM evaluation stack underflow"); auto v=stack_.back(); stack_.pop_back(); return v; }
 int32_t Machine::peek(size_t depth) const { if(depth>=stack_.size()) throw Error("VM peek underflow"); return stack_[stack_.size()-1-depth]; }
 uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); return v; }
+// Saves retain the instruction pointer but history only records a boolean break.
+bool Machine::atPageEnd() const {
+    // CHS dialogue: four immediate pushes, one string push, then opcode 0x140.
+    if(modules_.empty() || pc_ < modules_.at(currentModule_).code || modulePc() < 44) return false;
+    const auto start = pc_ - 44;
+    return word(arena_,start)==0 && word(arena_,start+4)==2 &&
+           word(arena_,start+8)==0 && word(arena_,start+16)==0 &&
+           word(arena_,start+24)==0 && word(arena_,start+32)==3 && word(arena_,start+40)==0x140;
+}
 uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(currentModule_).code; }
 const std::string& Machine::moduleName() const { static const std::string empty; return modules_.empty()?empty:modules_.at(currentModule_).name; }
 void Machine::jump(uint32_t address) {

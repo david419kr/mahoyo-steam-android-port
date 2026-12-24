@@ -852,6 +852,19 @@ static void continuationSpacing(){
     f.command("save","2");auto saved=mahoyo::save::read(f.root/"savedata/slot2.whs");check(saved.text=="　始め、続き。次\n　段落","saved body uses the same canonical text as display and history");f.passed=true;
 }
 static void completedDialogueLineBreaks(){
+    {
+        Program p;fontText(p,"FIRST",1,1);fontText(p,"LAST.",1,2);p.op(0x141);fontText(p,"NEXT",1,1);p.op(0xf4);
+        Fixture f(std::move(p));f.command("textSpeed","0");
+        auto state=f.firstComplete();
+        check(boolean(state,"cursor")&&!boolean(state,"pageCursor"),"line wait uses the feather");
+        state=f.command("advance");
+        check(boolean(state,"cursor")&&boolean(state,"pageCursor"),"page wait uses the book");
+        f.command("save","2");f.command("advance");state=f.command("tick","1600");
+        check(boolean(state,"cursor")&&!boolean(state,"pageCursor"),"new page resets the cursor");
+        state=f.command("load","2");
+        check(boolean(state,"cursor")&&boolean(state,"pageCursor"),"resume restores the page wait from the saved instruction");
+        f.passed=true;
+    }
     for(bool explicitBreak:{false,true}){
         Program p;fontText(p,"FIRST",1,1);if(explicitBreak)p.op(0x142);fontText(p,"SECOND",1,1);p.op(0xf4);
         Fixture f(std::move(p));f.command("textSpeed","0");f.firstComplete();f.command("save","2");f.command("load","2");

@@ -302,6 +302,7 @@ struct Runtime final:mahoyo::vm::Host {
     mahoyo::particles::Overlays particleOverlays;
     std::string mode="title",paragraph,error,notice,result,wait;
     bool fontCarryItalic=false,paragraphItalic=false;
+    bool pageCursor=false;
     std::string presentedLayers="[]",presentedText="[]",presentedMovie="null",presentedScene="play",presentedModule,presentedScreenWave="null",presentedParticles="null";
     Transition transition;
     uint64_t transitionId=0;
@@ -1521,6 +1522,7 @@ struct Runtime final:mahoyo::vm::Host {
         if(useShared)candidate->restoreShared(sharedState.variables,sharedState.flags);
         else{sharedState={restoredCommonGeneration,candidate->sharedVariables(),candidate->sharedFlags()};sharedLoaded=restoredCommonGeneration!=0;sharedWritePending=true;}
         intermission.reset();opening.stop();alphaRules.remove(-1);pendingEffectCaptures.clear();frameOverrides=std::move(restoredFrames);resetGlobalShake();machine=std::move(candidate);layers=std::move(restored);preloads=std::move(restoredPreloads);preloadsDirty=true;paragraph=std::move(restoredText);paragraphSources=std::move(restoredLanguage.paragraph);historySources=std::move(restoredLanguage.history);paragraphItalic=restoredParagraphItalic;fontCarryItalic=restoredFontCarry!=0;history=std::move(restoredHistory);textLine=int(document.textLine);hidden=document.hidden;
+        pageCursor=machine->atPageEnd();
         choices.reset();historyMeta=std::move(restoredHistoryMeta);historyChanged();resetHistorySession();
         waitClock=restoredWaitClock;inputRegion.restore(restoredInput);inputJumpRelease=0;
         windowFade.reset(restoredWindowVisible,restoredWindowAlpha);windowMode=restoredWindowMode;pendingWindowMode.reset();
@@ -1760,6 +1762,7 @@ struct Runtime final:mahoyo::vm::Host {
         case 0x153:windowFade.requestShow(vm.pop());return Flow::Continue;
         case 0x154:{int value=vm.pop();pendingWindowMode=value?0:1;if(!value)windowFade.requestHide(0);return Flow::Continue;}
         case 0x10e: {
+            pageCursor=false;
             vm.pop();
             if(paragraph.empty())return Flow::Continue;
             wait="input";deadline=tick+(skipping?0:uint64_t(autoDelay));++version;return Flow::Yield;
@@ -1812,6 +1815,7 @@ struct Runtime final:mahoyo::vm::Host {
             }
             //Native07FEA0 carries only non-page/non-wait completions. This is
             //the state used after the current input is resumed, including saves.
+            pageCursor=pageFlag==2;
             fontCarryItalic=waitFlag==0&&pageFlag==0?endingItalic:false;
             reveal.append(paragraph,tick);if(skipping)reveal.finish();
             mahoyo::history::Row historyRow;historyRow.startsGroup=startsGroup;historyRow.endsGroup=waitFlag!=0||pageFlag!=0;historyRow.wait=waitFlag!=0;historyRow.page=pageFlag!=0;historyRow.initialItalic=initialItalic;historyRow.style=style;appendHistory(text,std::move(historyRow),rawText);
@@ -2160,7 +2164,7 @@ struct Runtime final:mahoyo::vm::Host {
         s<<"{\"runtimeEpoch\":"<<quote(std::to_string(runtimeEpoch))<<",\"alphaRulePrepareAck\":"<<(alphaRules.pending()&&transition.active&&wait=="transitionReady"?quote(alphaRules.ack(transition.id,version)):"null")<<",\"windowMode\":"<<windowMode<<",\"windowAlphaFixed16\":"<<windowFade.currentFixed16()<<",\"windowVisible\":"<<(windowFade.visible()?"true":"false")<<",\"version\":"<<version<<",\"designWidth\":1920,\"designHeight\":1080,\"scene\":"<<quote(mode)<<",\"waiting\":"<<quote(wait)<<",\"error\":"<<quote(error)<<",\"notice\":"<<quote(notice)<<",\"automatic\":"<<(automatic?"true":"false")<<",\"skipping\":"<<(skipping?"true":"false")<<",\"revealing\":"<<(reveal.active()?"true":"false")<<",\"canSave\":"<<(canSaveNow()?"true":"false")<<",\"nextTickMs\":"<<nextTick<<",\"layers\":"<<layerJson();
         s<<",\"inputRegion\":"<<inputRegionJson();
         if(!rewindFailure.empty())s<<",\"historyRewindError\":"<<quote(rewindFailure);
-        s<<",\"text\":[";if(!hidden&&!paragraph.empty()&&mode=="play"&&!opening.active())s<<"{\"text\":"<<quote(paragraph)<<",\"visibleCharacters\":"<<reveal.visible()<<",\"activeFrom\":"<<activeTextStart()<<",\"cursor\":"<<(wait=="input"&&!reveal.active()?"true":"false")<<",\"alpha\":"<<windowFade.currentFixed16()/65536.<<",\"x\":300,\"y\":120,\"w\":1320,\"h\":840,\"fontSize\":52,\"color\":\"#ffffff\"}";
+        s<<",\"text\":[";if(!hidden&&!paragraph.empty()&&mode=="play"&&!opening.active())s<<"{\"text\":"<<quote(paragraph)<<",\"visibleCharacters\":"<<reveal.visible()<<",\"activeFrom\":"<<activeTextStart()<<",\"cursor\":"<<(wait=="input"&&!reveal.active()?"true":"false")<<",\"pageCursor\":"<<(pageCursor?"true":"false")<<",\"alpha\":"<<windowFade.currentFixed16()/65536.<<",\"x\":300,\"y\":120,\"w\":1320,\"h\":840,\"fontSize\":52,\"color\":\"#ffffff\"}";
         s<<"],\"actions\":[";
         if(mode=="title"){const char* ids[]={"start","load","continue","settings","extra","exit"};for(int i=0;i<6;++i){if(i)s<<',';s<<"{\"id\":"<<quote(ids[i])<<",\"label\":\"\",\"x\":1280,\"y\":"<<455+i*89<<",\"w\":495,\"h\":89}";}}
         s<<"],\"audio\":[";std::map<std::string,Audio> currentAudio;for(const auto& a:audio)currentAudio.insert_or_assign(a.channel,a);bool first=true;for(const auto& pair:currentAudio){const auto& a=pair.second;if(!first)s<<',';first=false;s<<"{\"id\":"<<a.id<<",\"name\":"<<quote(a.name)<<",\"path\":"<<quote(a.name)<<",\"channel\":"<<quote(a.channel)<<",\"loop\":"<<(a.loop?"true":"false")<<",\"volume\":"<<a.volume<<",\"pan\":"<<a.pan;
