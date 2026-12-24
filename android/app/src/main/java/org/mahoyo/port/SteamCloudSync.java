@@ -56,6 +56,7 @@ final class SteamCloudSync {
     private final Map<String,byte[]> outgoing=new LinkedHashMap<>();
     private int imports,exports;
     private boolean skipped;
+    private String phase="login";
     private SteamCloudSync(MainActivity activity,boolean manual){owner=activity;this.manual=manual;}
     private void active()throws InterruptedException{
         if(ticket!=generation||Thread.currentThread().isInterrupted()||!SteamCloudUi.enabled(owner))
@@ -67,6 +68,8 @@ final class SteamCloudSync {
             try(SteamCloudAuth.Connection login=SteamCloudAuth.connect(owner)){
                 sync(login.getTransport(),owner.getSharedPreferences("cloud-slots-"+login.getAccount(),Context.MODE_PRIVATE));
             }
+            android.util.Log.i("WoH.Cloud","Sync complete: imported="+imports+" exported="+exports+
+                    " progressUpload="+outgoing.containsKey(GDB)+" skipped="+skipped);
             if(!skipped&&(manual||imports>0))notice(owner,"cloud_synced",imports,exports);
         }catch(SteamCloudAuth.AccountMismatch mismatch){notice(owner,"cloud_account_mismatch");}
         catch(SteamCloudAuth.LoginRequired expired){
@@ -74,7 +77,13 @@ final class SteamCloudSync {
             else notice(owner,"cloud_auth_required");
         }catch(Exception failure){
             if(ticket==generation){
-                android.util.Log.w("WoH.Cloud","Sync deferred: "+failure.getClass().getSimpleName());
+                // Do not log exception messages, URLs, account details or save contents.
+                Throwable cause=failure;
+                while(cause.getCause()!=null&&cause.getCause()!=cause)cause=cause.getCause();
+                String location="";
+                for(StackTraceElement frame:cause.getStackTrace())
+                    if(frame.getClassName().startsWith("org.mahoyo.port.")){location=frame.getFileName()+":"+frame.getLineNumber();break;}
+                android.util.Log.w("WoH.Cloud","Sync deferred during "+phase+": "+cause.getClass().getSimpleName()+" "+location);
                 if(manual||exports>0)notice(owner,"cloud_failed");
             }
         }
@@ -106,6 +115,7 @@ final class SteamCloudSync {
     }
 
     private void sync(SteamCloudTransport cloud, SharedPreferences state)throws Exception{
+        phase="listing";
         SteamCloudTransport.Snapshot snapshot=cloud.list();
         File external=owner.getExternalFilesDir(null);
         if(external==null)throw new IOException("Storage unavailable");
@@ -122,6 +132,7 @@ final class SteamCloudSync {
             if(entry!=null)remote[i]=entry.getSha1();
         }
         // Fetch only changed slots. Keep network waits outside the game pause.
+        phase="download";
         Map<String,byte[]> incoming=new HashMap<>();
         for(int i=1;i<N;i++){
             int j=pairing[i];
@@ -133,6 +144,7 @@ final class SteamCloudSync {
         }
         if(snapshot.getFiles().containsKey(GDB))incoming.put(GDB,cloud.download(snapshot,GDB));
         cloud.verify(snapshot);active();
+        phase="conversion";
         owner.beginSaveSync();
         try(SaveArchive.Archive updates=new SaveArchive.Archive(owner.getCacheDir())){
             SaveArchive.recover(saves,thumbs,journal);
@@ -167,7 +179,9 @@ final class SteamCloudSync {
                         notice(owner,"cloud_unsupported",i);
                     }
                 }
+                phase="progress";
                 if(incoming.containsKey(GDB))progress(before,updates,incoming.get(GDB));
+                phase="local save";
                 active();
                 SaveArchive.Plan localPlan=SaveArchive.exactPlan(updates,saves,thumbs);
                 if(!localPlan.replacements.isEmpty()){
@@ -194,6 +208,7 @@ final class SteamCloudSync {
             }
         }
         active();
+        phase="upload";
         SteamCloudTransport.Snapshot result=cloud.upload(snapshot,outgoing);
         SharedPreferences.Editor receipts=state.edit();
         for(int i=1;i<N;i++){

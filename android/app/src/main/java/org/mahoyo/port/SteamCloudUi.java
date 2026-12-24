@@ -45,7 +45,8 @@ final class SteamCloudUi {
         if (enabled(owner)) {
             SteamCloudSync.request(owner, explicit);
         } else if (!prefs(owner).getBoolean("skipOffer", false)) {
-            offer = confirm(owner, true, this::requestOnReturn);
+            // A dialog's dismissal does not always produce a second activity focus event.
+            offer = confirm(owner, true, () -> SteamCloudSync.request(owner, true));
         }
     }
 
