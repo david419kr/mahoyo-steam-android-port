@@ -33,6 +33,8 @@ These are observations from tested devices, not minimum requirements. Performanc
 
 Once installed, the game works **fully offline**, with no periodic Steam sign-in. If a download is interrupted, sign in again and choose **Download from Steam** to resume.
 
+Steam 1.2 includes Japanese, English, Korean, Simplified Chinese and Traditional Chinese. The game follows your device language by default. If you already have the game installed, choose **Update game data** at launch and sign in to Steam. You can also update later in Settings. Saves and unlocks carry over.
+
 ### Using Steam Mobile on the same phone?
 
 You can display the login QR on another screen:

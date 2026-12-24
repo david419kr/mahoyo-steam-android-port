@@ -7,7 +7,7 @@ final class InstallationRecord {
  static JSONObject empty()throws Exception{return new JSONObject().put("schema",1).put("appId",APP_ID).put("owned",false);}
  static JSONObject validate(JSONObject value)throws Exception{
   if(value.getInt("schema")!=1||value.getInt("appId")!=APP_ID)throw new IOException("Unsupported local installation record");
-  if(value.optBoolean("ready")){if(!value.optBoolean("owned"))throw new IOException("Installation is not activated");leaf(value.getString("root"));String edition=value.getString("edition"),backend=value.getString("backend");if(!edition.equals("vanilla")&&!edition.equals("korean")||!backend.equals("steam"))throw new IOException("Invalid installed content profile");String archive=value.optString("archive");if(!archive.isEmpty())throw new IOException("Unsupported installed content profile");}
+  if(value.optBoolean("ready")){if(!value.optBoolean("owned"))throw new IOException("Installation is not activated");leaf(value.getString("root"));String edition=value.getString("edition"),backend=value.getString("backend");if(!edition.equals("vanilla")&&!edition.equals("korean")&&!edition.equals("official")||!backend.equals("steam"))throw new IOException("Invalid installed content profile");String archive=value.optString("archive");if(!archive.isEmpty())throw new IOException("Unsupported installed content profile");}
   return value;
  }
  static boolean owned(JSONObject value)throws Exception{return validate(value).optBoolean("owned");}

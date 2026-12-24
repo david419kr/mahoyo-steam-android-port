@@ -107,7 +107,8 @@ final class KoreanPatch {
         return output.toString();
     }
 
-    static Map<String,List<String>> csv(String value)throws IOException {
+    static Map<String,List<String>> csv(String value)throws IOException {return csv(value,5);}
+    static Map<String,List<String>> csv(String value,int columns)throws IOException {
         Map<String,List<String>> result=new LinkedHashMap<>();List<String> row=new ArrayList<>();StringBuilder field=new StringBuilder();boolean quoted=false;
         for(int i=0;i<=value.length();i++) {
             char c=i==value.length()?'\n':value.charAt(i);
@@ -117,7 +118,7 @@ final class KoreanPatch {
                 if(c!=',') {
                     if(c=='\r' && i+1<value.length() && value.charAt(i+1)=='\n')i++;
                     if(row.size()!=1 || !row.get(0).isEmpty()) {
-                        if(row.size()!=5 || !row.get(0).startsWith("SYSMES_") || result.put(row.get(0),row)!=null)throw new IOException("Invalid Korean menu row");
+                        if(row.size()!=columns || !row.get(0).startsWith("SYSMES_") || result.put(row.get(0),row)!=null)throw new IOException("Invalid Korean menu row");
                     }
                     row=new ArrayList<>();
                 }

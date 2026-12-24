@@ -85,7 +85,10 @@ void Machine::rebindModuleStrings(const std::map<std::string,size_t>& prefixes) 
         auto bytes=host_.loadModule(module.name);const size_t length=module.end-module.begin;
         if(bytes.size()!=length)throw Error("Locale module size differs: "+module.name);
         if(std::equal(bytes.begin(),bytes.end(),arena_.begin()+module.begin))continue;
-        const auto found=prefixes.find(module.name);
+        // Saved module names preserve script casing, while the HFA index is lowercase.
+        auto key=module.name;
+        for(char& c:key)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+        const auto found=prefixes.find(key);
         if(found==prefixes.end()||found->second<module.code-module.begin||found->second>length||
            !std::equal(bytes.begin(),bytes.begin()+found->second,arena_.begin()+module.begin))
             throw Error("Locale variant changes executable code: "+module.name);

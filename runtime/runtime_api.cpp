@@ -2,7 +2,7 @@
 #include "language_assets.h"
 #include "language_text.h"
 #include "steam11_script_prefixes.h"
-#include "steam11_korean_geometry.h"
+#include "steam12_geometry.h"
 #include "image_header.h"
 #include "vm/machine.h"
 #include "save_store.h"
@@ -373,7 +373,7 @@ struct Runtime final:mahoyo::vm::Host {
         return readBytes(root/std::filesystem::u8path(languageAssets.path(lower(name))));
     }
     std::string resourceName(std::string name)const {
-        name=lower(name);return languageAssets.localize(name,[&](const std::string& candidate){auto relative=mahoyo::language::defaultPath(candidate);return !relative.empty()&&std::filesystem::is_regular_file(root/std::filesystem::u8path(relative));});
+        name=lower(name);return languageAssets.localize(name,[&](const std::string& candidate){if(imageSizes.count(candidate))return true;auto relative=mahoyo::language::defaultPath(candidate);return !relative.empty()&&std::filesystem::is_regular_file(root/std::filesystem::u8path(relative));});
     }
     std::string menuMessage(const std::string& key,const std::string& fallback)const{
         auto row=menuMessages.find(key);if(row==menuMessages.end())return fallback;auto value=row->second.find(languageAssets.current());return value==row->second.end()?fallback:value->second;
@@ -397,7 +397,10 @@ struct Runtime final:mahoyo::vm::Host {
     bool bitmapLayoutPresent(const std::string& key)const{auto name=key;auto dot=name.rfind('.');if(dot!=std::string::npos)name.resize(dot);return imageLayouts.count(name)!=0;}
     std::optional<mahoyo::bitmap_geometry::Resize> bitmapResize(const Layer& l,std::optional<mahoyo::bitmap_geometry::Size> saved){
         const auto size=intrinsicSize(l);const auto key=bitmapKey(l);
-        if(saved)if(auto resize=mahoyo::language::koreanCanvasResize(key,*saved,{size[0],size[1]}))return resize;
+        if(saved){
+            auto migrate=languageAssets.edition()=="official"?mahoyo::language::officialCanvasResize:mahoyo::language::koreanCanvasResize;
+            if(auto resize=migrate(key,*saved,{size[0],size[1]}))return resize;
+        }
         // Korean single images can differ from the original canvas. Accept only
         // the two declared sizes, in either direction; arbitrary save geometry
         // must still follow the strict Native pair migration contract below.
@@ -1464,7 +1467,7 @@ struct Runtime final:mahoyo::vm::Host {
                 }
             }
             if(hostSchema>=20){std::vector<int> activeIds;for(const auto& e:restoredEffects)activeIds.push_back(e.id);std::set<int> layerIds;for(const auto& pair:restored)layerIds.insert(pair.first);restoredHost20=mahoyo::host_state20::read(data,activeIds,layerIds);}
-            if(hostSchema>=23){restoredLanguage=mahoyo::language::readTextState(data,document.history.size());if((restoredLanguage.edition!="vanilla"&&restoredLanguage.edition!="korean")||!mahoyo::language::supported(restoredLanguage.edition,restoredLanguage.language))throw mahoyo::save::Error("Saved game edition/language mismatch");}
+            if(hostSchema>=23){restoredLanguage=mahoyo::language::readTextState(data,document.history.size());if((restoredLanguage.edition!="vanilla"&&restoredLanguage.edition!="korean"&&restoredLanguage.edition!="official")||!mahoyo::language::supported(restoredLanguage.edition,restoredLanguage.language))throw mahoyo::save::Error("Saved game edition/language mismatch");}
             std::string trailing;if(data>>trailing)throw mahoyo::save::Error("Unexpected saved effect data");
         }
         validateParents(restored);
@@ -1536,7 +1539,7 @@ struct Runtime final:mahoyo::vm::Host {
         case 0x128:vm.setFlag(uint32_t(vm.pop()),true,true);return Flow::Continue;
         case 0x118:
             inputRegion.begin118();automatic=skipping=false;wait="inputRegionReady";havePlatformTime=false;++version;return Flow::Yield;
-        case 0x12f:vm.push(mahoyo::language::slot(languageAssets.current()));return Flow::Continue;
+        case 0x12f:vm.push(languageAssets.currentSlot());return Flow::Continue;
         case 0x120:
             if(!inputRegion.begin120())return Flow::Continue;
             automatic=skipping=false;wait="inputRegionReady";havePlatformTime=false;++version;return Flow::Yield;

@@ -25,8 +25,6 @@
     <string name="setup_retry">再試行</string>
     <string name="setup_missing">ゲームデータがありません。ゲームをインストールしてください。</string>
     <string name="setup_failure">インストールできませんでした</string>
-    <string name="setup_patch">韓国語パッチZIPを適用</string>
-    <string name="setup_patch_info">ゲーム1.1用の韓国語パッチ1.2 ZIPを選択します。ZIP内から必要なファイルを自動検出します。ZIPとは別に約2.5GBの空きが必要です。</string>
     <string name="setup_relogin">ダウンロードするにはSteamにログインしてください。既存のオフライン実行には影響しません。</string>
     <string name="setup_storage">空き容量が不足しています。</string>
     <string name="setup_install_channel">ゲームのインストール</string>
@@ -54,6 +52,10 @@
     <string name="setup_steam_app_missing">Steamアプリをインストールして再試行してください。</string>
     <string name="setup_qr_lan_page_title">SteamログインQR</string>
     <string name="setup_steam_installed">Steamからインストール済み</string>
-    <string name="setup_patch_installed">韓国語パッチ適用済み</string>
   <string name="setup_guard_instead">Steam Guardコードで認証</string>
+    <string name="setup_update_title">公式韓国語対応</string>
+    <string name="setup_update_info">Steam 1.2 のゲームデータに更新しますか？ 韓国語と英語を含む5言語を選べます。セーブデータと進行記録は引き継がれます。Steam へのログインと一時的に約9GBの空き容量が必要です。後から設定でも更新できます。</string>
+    <string name="setup_data_update">ゲームデータを更新</string>
+    <string name="setup_later">後で</string>
+    <string name="setup_update_skip">今後表示しない</string>
 </resources>

@@ -59,8 +59,8 @@ final class InstallFailureCheck {
             public void failed(String error){result.set(error);done.countDown();}
         };
         JSONObject profile=SteamResources.assetJson(context,"steam-profile/source-profile.json",1024*1024).getJSONObject("steam");
-        SteamSession session=new SteamSession(listener,Long.parseUnsignedLong(profile.getString("manifestId")),profile.getLong("installedBytes"));File target=new File(context.getExternalFilesDir(null),"probe-unverified-"+UUID.randomUUID());
-        try{if(session.connected())throw new AssertionError("Fresh session inherited offline ownership");session.download(target);if(!done.await(3,java.util.concurrent.TimeUnit.SECONDS)||!"Sign in to Steam again to download".equals(result.get())||target.exists())throw new AssertionError("Download bypassed online login: "+result.get());}
+        SteamSession session=new SteamSession(listener,Long.parseUnsignedLong(profile.getString("manifestId")));File target=new File(context.getExternalFilesDir(null),"probe-unverified-"+UUID.randomUUID());
+        try{if(session.connected())throw new AssertionError("Fresh session inherited offline ownership");session.download(target,java.util.Collections.singleton("WoH.exe"),0,1);if(!done.await(3,java.util.concurrent.TimeUnit.SECONDS)||!"Sign in to Steam again to download".equals(result.get())||target.exists())throw new AssertionError("Download bypassed online login: "+result.get());}
         finally{session.close();}
     }
     private Set<String> roots(){String[] names=context.getExternalFilesDir(null).list();if(names==null)throw new AssertionError("Storage disappeared");return new TreeSet<>(Arrays.asList(names));}

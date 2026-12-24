@@ -25,8 +25,6 @@
     <string name="setup_retry">Try again</string>
     <string name="setup_missing">Game data is missing. Please install the game.</string>
     <string name="setup_failure">Installation could not be completed</string>
-    <string name="setup_patch">Apply a Korean patch ZIP</string>
-    <string name="setup_patch_info">Choose your supported Korean patch 1.2 ZIP. Required files are detected automatically inside the ZIP. Allow about 2.5 GB extra space in addition to the ZIP.</string>
     <string name="setup_relogin">Sign in to Steam to download. Your existing offline installation is unaffected.</string>
     <string name="setup_storage">Not enough free storage.</string>
     <string name="setup_install_channel">Game installation</string>
@@ -53,8 +51,11 @@
     <string name="setup_steam_authenticator">Open Steam authenticator</string>
     <string name="setup_steam_app_missing">Install the Steam Mobile app and try again.</string>
     <string name="setup_qr_lan_page_title">Steam sign-in QR</string>
-    <string name="setup_patch_hint"></string>
     <string name="setup_steam_installed">Installed from Steam</string>
-    <string name="setup_patch_installed">Korean patch applied</string>
   <string name="setup_guard_instead">Enter Steam Guard code instead</string>
+    <string name="setup_update_title">Official Korean support</string>
+    <string name="setup_update_info">Update the game data to Steam 1.2? All five languages will be available, including English and Korean. Your saves and progress will be kept. Sign in to Steam and allow about 9 GB of temporary space. You can also update later in Settings.</string>
+    <string name="setup_data_update">Update game data</string>
+    <string name="setup_later">Later</string>
+    <string name="setup_update_skip">Don’t ask again</string>
 </resources>

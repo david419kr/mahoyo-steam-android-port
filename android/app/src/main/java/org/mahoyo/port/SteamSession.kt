@@ -39,7 +39,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicLong
 
 /** Created only by an explicit installation action. No session token is persisted. */
-class SteamSession(private val listener: Listener,private val supportedManifest:Long,private val supportedInstallBytes:Long): Closeable {
+class SteamSession(private val listener: Listener,private val supportedManifest:Long): Closeable {
     interface Listener {
         fun status(stage: String)
         fun guard(email: String?, incorrect: Boolean, answer: CompletableFuture<String>)
@@ -176,29 +176,39 @@ class SteamSession(private val listener: Listener,private val supportedManifest:
         }catch(ignored:Exception){/* The installer can still use the validated profile's size estimate. */}
     }
     fun connected():Boolean=verified&&client?.isConnected==true
-    fun download(destination:File){scope.launch{
+    fun download(destination:File,files:Set<String>,compatManifest:Long,expectedBytes:Long){scope.launch{
         try{
             check(connected()){ "Sign in to Steam again to download" }
+            if(compatManifest!=0L){
+                // Only the 1.1 layout tables are needed, never the old media depot.
+                val compat=File(destination,"compat")
+                transfer(compat,compatManifest,setOf("WoH.exe"),0)
+                check(File(compat,"WoH.exe").isFile){"PINNED_MANIFEST_UNAVAILABLE"}
+            }
+            transfer(destination,supportedManifest,files,expectedBytes)
+            post{listener.downloaded()}
+        }catch(error:Exception){downloader?.close();downloader=null;report(error)}
+    }}
+    private suspend fun transfer(destination:File,manifest:Long,files:Set<String>,expectedBytes:Long){
             val content=requireNotNull(client?.getHandler(SteamContent::class.java))
-            val requestCode=withTimeout(60000){content.getManifestRequestCode(2052411,Installation.APP_ID,supportedManifest,branch="public",parentScope=scope).await()}
+            val requestCode=withTimeout(60000){content.getManifestRequestCode(2052411,Installation.APP_ID,manifest,branch="public",parentScope=scope).await()}
             check(requestCode!=0L){"PINNED_MANIFEST_UNAVAILABLE"}
             // Upstream's completion future is not completed on every failure path.
             val finished=CompletableDeferred<Unit>();val lastActivity=AtomicLong(android.os.SystemClock.elapsedRealtime())
             val transfer=DepotDownloader(requireNotNull(client),licenses,debug=false,useLanCache=false,maxDownloads=8,maxDecompress=minOf(4,maxOf(2,Runtime.getRuntime().availableProcessors()/2)),androidEmulation=true,parentJob=scope.coroutineContext[Job],autoStartDownload=false,skipLargeFileAllocation=true)
+            transfer.includeOnly(files)
             downloader=transfer
             transfer.addListener(object:IDownloadListener{
                 override fun onStatusUpdate(message:String){lastActivity.set(android.os.SystemClock.elapsedRealtime())}
                 override fun onDownloadFailed(item:DownloadItem,error:Throwable){finished.completeExceptionally(error)}
                 override fun onDownloadCompleted(item:DownloadItem){finished.complete(Unit)}
-                override fun onChunkCompleted(depotId:Int,depotPercentComplete:Float,compressedBytes:Long,uncompressedBytes:Long){lastActivity.set(android.os.SystemClock.elapsedRealtime());post{listener.progress(TransferStats.overall(depotPercentComplete,compressedBytes,uncompressedBytes,supportedInstallBytes),compressedBytes,uncompressedBytes)}}
+                override fun onChunkCompleted(depotId:Int,depotPercentComplete:Float,compressedBytes:Long,uncompressedBytes:Long){lastActivity.set(android.os.SystemClock.elapsedRealtime());if(expectedBytes>0)post{listener.progress(TransferStats.overall(depotPercentComplete,compressedBytes,uncompressedBytes,expectedBytes),compressedBytes,uncompressedBytes)}}
                 override fun onFileCompleted(depotId:Int,fileName:String,depotPercentComplete:Float){lastActivity.set(android.os.SystemClock.elapsedRealtime())} // SDK reports each finished file as 100%, not the depot.
             })
-            transfer.add(AppItem(Installation.APP_ID,installDirectory=destination.absolutePath,branch="public",os="windows",osArch="64",downloadAllLanguages=true,depot=listOf(2052411),manifest=listOf(supportedManifest),verify=true))
+            transfer.add(AppItem(Installation.APP_ID,installDirectory=destination.absolutePath,branch="public",os="windows",osArch="64",downloadAllLanguages=true,depot=listOf(2052411),manifest=listOf(manifest),verify=true))
             transfer.finishAdding();transfer.startDownloading()
             while(withTimeoutOrNull(15000){finished.await();true}!=true){check(android.os.SystemClock.elapsedRealtime()-lastActivity.get()<300000){"Download stopped responding. Sign in again to resume the saved files."}}
             transfer.close();downloader=null
-            post{listener.downloaded()}
-        }catch(error:Exception){downloader?.close();downloader=null;report(error)}
-    }}
+    }
     override fun close(){verified=false;codeFallback?.cancel(true);codeFallback=null;guard?.cancel(true);guard=null;downloader?.close();downloader=null;client?.disconnect();client=null;scope.cancel()}
 }

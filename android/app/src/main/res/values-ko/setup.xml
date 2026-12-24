@@ -25,8 +25,6 @@
     <string name="setup_retry">다시 시도</string>
     <string name="setup_missing">게임 데이터가 없습니다. 게임을 설치해 주세요.</string>
     <string name="setup_failure">설치를 완료하지 못했습니다</string>
-    <string name="setup_patch">한글패치 ZIP 적용</string>
-    <string name="setup_patch_info">게임 1.1용 한글패치 1.2 ZIP을 선택하세요. ZIP 내부에서 필요한 파일을 자동 검출합니다. ZIP 외에 약 2.5GB의 추가 여유 공간이 필요합니다.</string>
     <string name="setup_relogin">다운로드하려면 Steam에 로그인해 주세요. 기존에 설치된 게임의 오프라인 실행에는 영향이 없습니다.</string>
     <string name="setup_storage">저장공간이 부족합니다.</string>
     <string name="setup_install_channel">게임 설치</string>
@@ -53,8 +51,11 @@
     <string name="setup_steam_authenticator">Steam 인증기 열기</string>
     <string name="setup_steam_app_missing">Steam 앱을 설치한 뒤 다시 시도해 주세요.</string>
     <string name="setup_qr_lan_page_title">Steam 로그인 QR</string>
-    <string name="setup_patch_hint">Steam에서 설치한 후, 한글패치 ZIP 파일이 있다면 별도로 추가 설치할 수 있습니다.</string>
     <string name="setup_steam_installed">Steam에서 설치 완료</string>
-    <string name="setup_patch_installed">한글패치 적용 완료</string>
   <string name="setup_guard_instead">Steam Guard 코드로 인증</string>
+    <string name="setup_update_title">공식 한국어 지원</string>
+    <string name="setup_update_info">Steam 1.2 게임 데이터로 업데이트할까요? 한국어와 영어를 포함한 5개 언어를 선택할 수 있습니다. 세이브와 진행 기록은 유지됩니다. Steam 로그인과 약 9GB의 임시 여유 공간이 필요합니다. 나중에 설정에서도 업데이트할 수 있습니다.</string>
+    <string name="setup_data_update">게임 데이터 업데이트</string>
+    <string name="setup_later">나중에</string>
+    <string name="setup_update_skip">다시 표시하지 않기</string>
 </resources>

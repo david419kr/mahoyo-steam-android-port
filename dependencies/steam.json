@@ -7,7 +7,7 @@
   "androidDownloaderPatch": {
     "path": "javasteam-depotdownloader/src/main/kotlin/in/dragonbra/javasteam/depotdownloader/DepotDownloader.kt",
     "baseSha256": "5bd88af622d78a7050b55bc55e8a2990f793813a935a8ee57f6e4ff255f2609b",
-    "patchedSha256": "d3c490f6cc0b5ea24fe518bd45bf121f008d013bebb615766f0c0f1a1e4f7444",
+    "patchedSha256": "912f0ba8abd5b7b6407ab0f28da6d7360f1166dbff51e24a8f864df456bfb137",
     "replacements": [
       {
         "before": "MutableSharedFlow<NetworkChunkItem>(extraBufferCapacity = Int.MAX_VALUE)",
@@ -36,6 +36,10 @@
       {
         "before": "val writeOffset = file.chunks.filter { it.offset < chunk.offset }.sumOf { it.uncompressedLength.toLong() }",
         "after": "val writeOffset = chunk.offset"
+      },
+      {
+        "before": "    private var config: Config = Config(androidEmulation = androidEmulation)",
+        "after": "    private var config: Config = Config(androidEmulation = androidEmulation)\n\n    // Set once before queuing a transfer. Keep the SDK's normal chunk verification.\n    fun includeOnly(files: Set<String>) {\n        require(files.isNotEmpty())\n        config = config.copy(usingFileList = true, filesToDownload = HashSet(files))\n    }"
       }
     ],
     "reason": "Bound temporary chunks; suspend instead of dropping work and subscribe before producers run."

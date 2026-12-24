@@ -1,5 +1,6 @@
 #include "../runtime/language_text.h"
 #include "language_assets.h"
+#include "steam12_geometry.h"
 #include "runtime_api.h"
 #include "save_store.h"
 #include <chrono>
@@ -60,6 +61,24 @@ int main(){
             woh_destroy(handle);
         }
         {
+            write(root/"meta/game-edition.txt","WOHEDITION1\nofficial\n");
+            write(root/"text/script_text_ko.ctd","OFFICIAL_KOREAN\n");
+            write(root/"images/title_titlelogo_ko.cbg.png","fixture");
+            mahoyo::language::Assets assets;assets.open(root,"official","ko");
+            for(const auto old:{mahoyo::bitmap_geometry::Size{1022,2034},mahoyo::bitmap_geometry::Size{1020,2032}}){
+                auto resize=mahoyo::language::officialCanvasResize("img0000.mzp",old,{1022,2542});check(resize&&resize->before==old);
+            }
+            check(!mahoyo::language::officialCanvasResize("img0000.mzp",{1022,2542},{1022,2542}));
+            check(assets.currentSlot()==4&&assets.tablePath()=="text/script_text_ko.ctd");
+            auto handle=woh_create_configured(root.string().c_str(),"official","ko");
+            check(std::string(woh_snapshot(handle)).find("title_titlelogo_ko.cbg")!=std::string::npos);
+            woh_command(handle,"textSpeed","0");
+            auto loaded=std::string(woh_command(handle,"load","2"));
+            check(loaded.find("OFFICIAL_KOREAN")!=std::string::npos);
+            check(std::string(woh_command(handle,"language","en")).find("ENGLISH")!=std::string::npos);
+            woh_destroy(handle);fs::remove(root/"meta/game-edition.txt");
+        }
+        {
             const auto game=owned/"edition-switch";
             for(const auto& pair:std::vector<std::pair<std::string,std::string>>{{"ja","JAPANESE"},{"en","ENGLISH"},{"zc","SIMPLIFIED"},{"zt","TRADITIONAL"}})write(game/("text/script_text_"+pair.first+".ctd"),pair.second+"\n");
             write(game/"scripts/1_0.chs",program(true,"img0001"));write(game/"images/img0001.mzp.png","fixture");write(game/"images/ko/img0001.mzp.png","fixture");
@@ -87,6 +106,17 @@ int main(){
             }
             auto incompatible=program(true,"img0001");incompatible.at(44)^=1;write(game/"scripts/1_0.chs",incompatible);auto rejected=std::string(woh_command(probe,"load","10"));check(rejected.find("changes executable code")!=std::string::npos);
             for(const auto* key:{"modulePc","instructions","textLine","w","h"})check(value(loaded,key)==value(rejected,key));write(game/"scripts/1_0.chs",program(true,"img0001"));woh_destroy(probe);
+            write(game/"meta/game-edition.txt","WOHEDITION1\nofficial\n");
+            write(game/"text/script_text_ko.ctd","OFFICIAL_KOREAN\n");
+            probe=woh_create_configured(game.string().c_str(),"official","ko");loaded=woh_command(probe,"load","10");
+            check(loaded.find("OFFICIAL_KOREAN")!=std::string::npos);
+            check(value(loaded,"w")==1022&&value(loaded,"h")==764);
+            for(const auto* key:{"modulePc","instructions","textLine"})check(value(original,key)==value(loaded,key));
+            woh_command(probe,"save","11");woh_destroy(probe);
+            probe=woh_create_configured(game.string().c_str(),"official","en");
+            check(std::string(woh_command(probe,"load","11")).find("ENGLISH")!=std::string::npos);
+            woh_destroy(probe);
+            write(game/"meta/game-edition.txt","WOHEDITION1\nvanilla\n");
         }
         write(root/"meta/game-edition.txt","WOHEDITION1\nkorean\n");
         write(root/"meta/language-assets.tsv","WOHLANGASSETS1\nko\tscript_text_en.ctd\ttext/ko/script_text_en.ctd\t0\t0\nko\t1_0.chs\tscripts/ko/1_0.chs\t0\t0\nko\ttitle_titlelogo_en.cbg\timages/ko/title_titlelogo_en.cbg.png\t952\t303\n");

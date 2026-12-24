@@ -14,6 +14,11 @@ def main():
 static int checks;static void check(boolean b){checks++;if(!b)throw new AssertionError("check "+checks);}
 static void row(String tag,String original,String korean){Locale primary=Locale.forLanguageTag(tag);check(LanguagePolicy.resolve(false,"auto",primary).equals(original));check(LanguagePolicy.resolve(true,"auto",primary).equals(korean));}
 public static void main(String[]args){
+check(Arrays.equals(LanguagePolicy.choices("official"),new String[]{"auto","ja","en","ko","zh-Hans","zh-Hant"}));
+check(LanguagePolicy.resolve("official","auto",Locale.KOREA).equals("ko"));
+check(LanguagePolicy.resolve("official","auto",Locale.FRENCH).equals("en"));
+check(LanguagePolicy.resolve("official","en",Locale.KOREA).equals("en"));
+check(LanguagePolicy.resolve("official","ko",Locale.US).equals("ko"));
 row("ko-KR","en","ko");row("ja-JP","ja","ja");row("en-US","en","ko");row("en-GB","en","ko");
 for(String s:new String[]{"zh","zh-CN","zh-SG","zh-Hans","zh-Hans-TW"})row(s,"zh-Hans","zh-Hans");
 for(String s:new String[]{"zh-TW","zh-HK","zh-MO","zh-Hant","zh-Hant-CN"})row(s,"zh-Hant","zh-Hant");

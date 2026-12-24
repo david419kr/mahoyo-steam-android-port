@@ -12,25 +12,26 @@ import java.util.function.Consumer;
 final class SteamResources {
  static final String MARKER=".steam-ready";
  private final File root,source;private final LinkedHashMap<String,HfaIndex.Entry> entries;private final Map<String,String[]> recipes=new HashMap<>();
- private final JSONObject manifest;private final LinkedHashMap<String,HfaIndex.Entry> koreanEntries;private final boolean korean;
+ private final JSONObject manifest;private final LinkedHashMap<String,HfaIndex.Entry> koreanEntries;private final boolean korean;private final boolean official;
  SteamResources(Context context,File root)throws Exception{
-  this.root=root.getCanonicalFile();JSONObject ready=new JSONObject(new String(Files.readAllBytes(new File(root,MARKER).toPath()),StandardCharsets.UTF_8));if(ready.getInt("schema")!=1)throw new IOException("Unsupported Steam installation record");source=new File(ready.getString("source")).getCanonicalFile();entries=HfaIndex.directory(source);manifest=new JSONObject(new String(Files.readAllBytes(new File(root,"assets.json").toPath()),StandardCharsets.UTF_8));
+  this.root=root.getCanonicalFile();JSONObject ready=new JSONObject(new String(Files.readAllBytes(new File(root,MARKER).toPath()),StandardCharsets.UTF_8));if(ready.getInt("schema")!=1)throw new IOException("Unsupported Steam installation record");source=new File(ready.getString("source")).getCanonicalFile();official=ready.optInt("buildId")==SteamBuild.BUILD;SteamBuild build=official?SteamBuild.installed(context,ready):null;entries=official?build.entries():HfaIndex.directory(source);manifest=new JSONObject(new String(Files.readAllBytes(new File(root,"assets.json").toPath()),StandardCharsets.UTF_8));
   korean=ready.has("patch");koreanEntries=korean?KoreanPatch.members(new File(ready.getString("patch")),entries.keySet()):new LinkedHashMap<>();
-  SteamDerivedAssets.prepare(source,root,entries,korean?new File(ready.getString("patch")):null);
+  SteamDerivedAssets.prepare(source,root,entries,korean?new File(ready.getString("patch")):null,build);
   JSONObject profile=new JSONObject(new String(read(new FileInputStream(new File(root,"meta/bitmap-recipes.json")),4*1024*1024),StandardCharsets.UTF_8));JSONArray rows=profile.getJSONArray("records");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);recipes.put(row.getString("key"),new String[]{row.getString("primary"),row.isNull("alias")?"":row.getString("alias")});}
  }
- boolean korean(){return korean;}
+ String edition(){return official?"official":korean?"korean":"vanilla";}
+ static JSONObject marker(File root)throws Exception{return new JSONObject(new String(read(new FileInputStream(new File(root,MARKER)),4096),StandardCharsets.UTF_8));}
  File source(){return source;}
  static boolean available(File root){return new File(root,MARKER).isFile();}
  static boolean sourceAvailable(Context context,File root)throws Exception{
-  JSONObject ready=new JSONObject(new String(read(new FileInputStream(new File(root,MARKER)),4096),StandardCharsets.UTF_8));File source=new File(ready.getString("source"));JSONObject profile=assetJson(context,"steam-profile/source-profile.json",1024*1024);JSONArray files=profile.getJSONArray("archives");
+  JSONObject ready=marker(root);if(ready.optInt("buildId")==SteamBuild.BUILD)return SteamBuild.installed(context,ready).available();File source=new File(ready.getString("source"));JSONObject profile=assetJson(context,"steam-profile/source-profile.json",1024*1024);JSONArray files=profile.getJSONArray("archives");
   for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);File file=new File(source,row.getString("name"));if(!file.isFile()||file.length()!=row.getLong("bytes"))return false;}
   if(ready.has("patch")){File patch=new File(ready.getString("patch"));files=profile.getJSONObject("koreanPatch").getJSONArray("files");for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);File file=new File(patch,row.getString("name"));if(!file.isFile()||file.length()!=row.getLong("bytes"))return false;}}
   return true;
  }
  JSONObject manifest(){return manifest;}
  Collection<String> imageFiles(){List<String> names=new ArrayList<>();for(String name:entries.keySet())if(name.endsWith(".mzp")||name.endsWith(".cbg"))names.add("images/"+name+".png");return names;}
- private String localize(String name,String language){java.util.regex.Matcher m=java.util.regex.Pattern.compile("_(ja|en|zc|zt)(?=[_.])").matcher(name);if(m.find()){String candidate=name.substring(0,m.start())+"_"+LanguagePolicy.suffix(language)+name.substring(m.end());if(entries.containsKey(candidate)||language.equals("ko")&&koreanEntries.containsKey(candidate))return candidate;}return name;}
+ private String localize(String name,String language){java.util.regex.Matcher m=java.util.regex.Pattern.compile("_(ja|en|ko|zc|zt)(?=[_.])").matcher(name);if(m.find()){String candidate=name.substring(0,m.start())+"_"+(official&&language.equals("ko")?"ko":LanguagePolicy.suffix(language))+name.substring(m.end());if(entries.containsKey(candidate)||language.equals("ko")&&koreanEntries.containsKey(candidate))return candidate;}return name;}
  private HfaIndex.Entry entry(String name,String language){HfaIndex.Entry override=language.equals("ko")?koreanEntries.get(name):null;return override!=null?override:entries.get(name);}
  GameAsset file(String requested,String language)throws IOException{
   String name=requested.toLowerCase(Locale.ROOT);
@@ -54,10 +55,13 @@ final class SteamResources {
   prepare(context,source,output,null,progress);
  }
  static void prepare(Context context,File source,File output,File patch,Consumer<String> progress)throws Exception{
+  prepare(context,source,output,patch,progress,null);
+ }
+ static void prepare(Context context,File source,File output,File patch,Consumer<String> progress,SteamBuild build)throws Exception{
   source=source.getCanonicalFile();output=output.getCanonicalFile();if(output.equals(source)||output.getPath().startsWith(source.getPath()+File.separator))throw new IOException("Engine output must be outside Steam source");if(!output.isDirectory()&&!output.mkdirs())throw new IOException("Cannot create engine directory");
-  LinkedHashMap<String,HfaIndex.Entry> entries=HfaIndex.directory(source);JSONObject profile=assetJson(context,"steam-profile/source-profile.json",1024*1024);
+  LinkedHashMap<String,HfaIndex.Entry> entries=build!=null?build.entries():HfaIndex.directory(source);JSONObject profile=build!=null?SteamBuild.profile(context):assetJson(context,"steam-profile/source-profile.json",1024*1024);
   if(progress!=null)progress.accept("Preparing original engine metadata");
-  SteamDerivedAssets.prepare(source,output,entries,null);
+  SteamDerivedAssets.prepare(source,output,entries,null,build);
   JSONObject assets=new JSONObject();int done=0;long engineBytes=0;
   for(Map.Entry<String,HfaIndex.Entry> item:entries.entrySet()){
    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Installation canceled");
@@ -76,8 +80,9 @@ final class SteamResources {
   String authority="abef1143c161fc1573f7c6478b9f0024cb32a766e72a5da087b54a3a8b9e0f2f";write(new File(output,"meta/native-composite-geometry.tsv"),("WOHCOMPOSITEGEOMETRY1 "+SteamMetadata.NATIVE_SHA+" "+authority+" "+pairs+"\n"+geometry).getBytes(StandardCharsets.UTF_8));
   StringBuilder sizes=new StringBuilder("WOH_IMAGE_DIMENSIONS1\n");for(Map.Entry<String,int[]> item:dimensions.entrySet())sizes.append(item.getKey()).append('\t').append(item.getValue()[0]).append('\t').append(item.getValue()[1]).append('\n');write(new File(output,"meta/image-dimensions.tsv"),sizes.toString().getBytes(StandardCharsets.UTF_8));
   StringBuilder loops=new StringBuilder("#name sampleCount sampleRate channels wrapperLoop loopStart loopEnd\n");for(Map.Entry<String,HfaIndex.Entry> item:entries.entrySet())if(item.getKey().endsWith(".hw")){byte[] h=item.getValue().prefix(64);if(HfaIndex.unsigned(h,0)!=64||HfaIndex.unsigned(h,8)!=item.getValue().length-64)throw new IOException("Invalid audio source header");loops.append(item.getKey());for(int offset:new int[]{12,16,20,24,28,32})loops.append('\t').append(HfaIndex.unsigned(h,offset));loops.append('\n');}write(new File(output,"meta/audio-loop-map.tsv"),loops.toString().getBytes(StandardCharsets.UTF_8));
-  write(new File(output,"meta/game-edition.txt"),"WOHEDITION1\nvanilla\n".getBytes(StandardCharsets.UTF_8));JSONObject manifest=new JSONObject().put("schema_version",1).put("design_size",new JSONArray().put(1920).put(1080)).put("assets",assets);write(new File(output,"assets.json"),manifest.toString().getBytes(StandardCharsets.UTF_8));
+  write(new File(output,"meta/game-edition.txt"),(build==null?"WOHEDITION1\nvanilla\n":"WOHEDITION1\nofficial\n").getBytes(StandardCharsets.UTF_8));JSONObject manifest=new JSONObject().put("schema_version",1).put("design_size",new JSONArray().put(1920).put(1080)).put("assets",assets);write(new File(output,"assets.json"),manifest.toString().getBytes(StandardCharsets.UTF_8));
   JSONObject ready=new JSONObject().put("schema",1).put("source",source.getPath()).put("buildId",profile.getJSONObject("steam").getInt("buildId"));
+  if(build!=null&&build.base!=null)ready.put("base",build.base.getName());
   if(patch!=null){prepareKorean(output,patch,entries,rows,manifest);ready.put("patch",patch.getCanonicalPath());}
   write(new File(output,MARKER),ready.toString().getBytes(StandardCharsets.UTF_8));if(progress!=null)progress.accept("Game data ready");
  }

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check(path):
     owned = {
+        'assets/steam-profile/steam12-source-profile.json': ROOT / 'data/steam12-source-profile.json',
         'assets/ui-text.json': ROOT / 'data/ui-text.json',
         'assets/steam-profile/source-profile.json': ROOT / 'data/steam11-source-profile.json',
         'assets/lzma-notice.txt': ROOT / 'android/app/src/main/assets/lzma-notice.txt',

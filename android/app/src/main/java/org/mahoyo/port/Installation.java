@@ -26,19 +26,19 @@ final class Installation {
  File downloadSource()throws Exception{synchronized(RECORDS){
   JSONObject active=read(),pending=downloadRecord();String activeSource="";
   if(active.optBoolean("ready")&&active.optString("backend").equals("steam")){
-   try{JSONObject marker=new JSONObject(new String(SteamResources.read(new FileInputStream(new File(dataRoot(active),SteamResources.MARKER)),4096),StandardCharsets.UTF_8));File source=new File(marker.getString("source")).getCanonicalFile();activeSource=source.getName();}
+   try{JSONObject marker=new JSONObject(new String(SteamResources.read(new FileInputStream(new File(dataRoot(active),SteamResources.MARKER)),4096),StandardCharsets.UTF_8));File source=new File(marker.getString("source")).getCanonicalFile();activeSource=source.getName();if(pending!=null&&pending.optString("source").equals(marker.optString("base")))pending=null;}
    catch(Exception invalidActiveMarker){pending=null;}
   }
   String name=DownloadRecord.reusable(pending,activeSource);if(name==null)name="steam-download-"+UUID.randomUUID();File source=child(name);
   if(!source.isDirectory()&&!source.mkdirs())throw new IOException("Cannot create Steam download directory");write(downloadFile(),DownloadRecord.create(name));return source;
  }}
  long allocatedSteamBytes(File source)throws Exception{
-  JSONObject profile=SteamResources.assetJson(context,"steam-profile/source-profile.json",1024*1024);org.json.JSONArray rows=profile.getJSONArray("archives");long bytes=0;
+  JSONObject profile=SteamResources.assetJson(context,"steam-profile/steam12-source-profile.json",1024*1024);org.json.JSONArray rows=profile.getJSONArray("archives");long bytes=0;
   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);File file=new File(source,row.getString("name"));if(!file.isFile())continue;android.system.StructStat stat=android.system.Os.stat(file.getPath());bytes+=Math.min(row.getLong("bytes"),Math.min(file.length(),Math.max(0,stat.st_blocks)*512L));}
   return bytes;
  }
  void preservePartialSteamFiles(File source)throws Exception{
-  org.json.JSONArray rows=SteamResources.assetJson(context,"steam-profile/source-profile.json",1024*1024).getJSONArray("archives");
+  org.json.JSONArray rows=SteamResources.assetJson(context,"steam-profile/steam12-source-profile.json",1024*1024).getJSONArray("archives");
   for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);File file=new File(source,row.getString("name"));long expected=row.getLong("bytes");
    // Upstream truncates short large files to zero before validating. Sparse extension preserves completed chunks.
    if(file.isFile()&&file.length()>0&&file.length()<expected&&expected>100L*1024*1024)try(RandomAccessFile output=new RandomAccessFile(file,"rw")){output.setLength(expected);}
@@ -55,9 +55,9 @@ final class Installation {
  boolean ready()throws Exception{synchronized(RECORDS){return InstallationRecord.ready(read());}}
  boolean dataAvailable()throws Exception{synchronized(RECORDS){JSONObject record=read();if(!record.optBoolean("ready"))return false;try{File root=dataRoot(record);if(!new File(root,"assets.json").isFile())return false;return SteamResources.available(root)&&SteamResources.sourceAvailable(context,root);}catch(IOException|org.json.JSONException invalidData){return false;}}}
  void activate(File root,String edition)throws Exception{synchronized(RECORDS){
-  JSONObject record=read();if(!record.optBoolean("owned"))throw new IOException("Steam ownership has not been confirmed");if(!edition.equals("vanilla")&&!edition.equals("korean"))throw new IOException("Unknown installed edition");if(!child(root.getName()).equals(root.getCanonicalFile()))throw new IOException("Invalid installation location");
+  JSONObject record=read();if(!record.optBoolean("owned"))throw new IOException("Steam ownership has not been confirmed");if(!edition.equals("vanilla")&&!edition.equals("korean")&&!edition.equals("official"))throw new IOException("Unknown installed edition");if(!child(root.getName()).equals(root.getCanonicalFile()))throw new IOException("Invalid installation location");
   if(!new File(root,"assets.json").isFile())throw new IOException("Prepared game metadata missing");
-  JSONObject active=InstallationRecord.activate(record,root.getName(),edition);save(active);syncLanguage(active);
+  JSONObject active=InstallationRecord.activate(record,root.getName(),edition);save(active);if(!root.getName().equals(read().optString("root")))throw new IOException("Could not commit the installation");syncLanguage(active);
   try{JSONObject pending=downloadRecord(),marker=new JSONObject(new String(Files.readAllBytes(new File(root,SteamResources.MARKER).toPath()),StandardCharsets.UTF_8));String completed=new File(marker.getString("source")).getCanonicalFile().getName();if(pending!=null&&completed.equals(pending.optString("source")))downloadFile().delete();}catch(Exception ignored){/* A stale pointer still cannot select active files on the next attempt. */}
  }}
  void syncLanguage(JSONObject record){String edition=record.optString("edition","vanilla");context.getSharedPreferences("installation",Context.MODE_PRIVATE).edit().putString("activeEdition",edition).commit();}

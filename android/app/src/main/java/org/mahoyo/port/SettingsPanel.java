@@ -100,9 +100,9 @@ final class SettingsPanel extends LinearLayout {
         Button reset=button(UiText.key(getContext(),"update_reset"));reset.setOnClickListener(v->{AppUpdates.reset(getContext());automatic.setChecked(true);Toast.makeText(getContext(),UiText.key(getContext(),"update_reset_done"),Toast.LENGTH_SHORT).show();});card.addView(reset,new LinearLayout.LayoutParams(-1,dp(46)));
     }
     private void language(){
-        String[] values=LanguagePolicy.choices(GameLanguage.korean(getContext()));String selected=GameLanguage.preference(getContext());
+        String[] values=LanguagePolicy.choices(GameLanguage.edition(getContext()));String selected=GameLanguage.preference(getContext());
         LinearLayout row=sliderCard();row.addView(label("언어",14));LinearLayout choices=new LinearLayout(getContext());row.addView(choices);
-        String[] labels=LanguagePolicy.labels(GameLanguage.korean(getContext()));
+        String[] labels=LanguagePolicy.labels(GameLanguage.edition(getContext()));
         for(int index=0;index<values.length;++index){final String value=values[index];Button choice=button(labels[index]);choice.setTextColor(value.equals(selected)?Color.WHITE:INK);styleChoice(choice,value.equals(selected),false);
             LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(0,dp(44),1);layout.setMargins(dp(2),dp(4),dp(2),0);choices.addView(choice,layout);
             choice.setOnClickListener(v->{if(value.equals(selected))return;if(!GameLanguage.save(getContext(),value)){Toast.makeText(getContext(),UiText.key(getContext(),"language_save_failed"),Toast.LENGTH_LONG).show();return;}reload.run();});
