@@ -27,27 +27,29 @@ final class SteamCloudSync {
         SteamCloudAuth.clear(context);
     }
     static void saved(MainActivity owner){
-        main.postDelayed(()->request(owner,false),400);
+        request(owner,false);
     }
     static void request(Activity activity,boolean interactive){
         if(!(activity instanceof MainActivity)||activity.isDestroyed()||activity.isFinishing()||!SteamCloudUi.enabled(activity))return;
         MainActivity owner=(MainActivity)activity;
         if(!SteamCloudAuth.hasLogin(owner)){
             if(interactive)SteamCloudAuth.login(owner);
+            else notice(owner,"cloud_auth_required");
             return;
         }
-        ConnectivityManager cm=owner.getSystemService(ConnectivityManager.class);
-        NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
-        if(caps==null||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)){
-            if(interactive)notice(owner,"cloud_offline");
-            return;
-        }
+        if(!owner.startCloudCheck(interactive))return;
         SteamCloudSync job=new SteamCloudSync(owner,interactive);
-        pending=worker.submit(job::run);
+        // Balance the UI even if a queued check is cancelled before its worker starts.
+        FutureTask<Void> task=new FutureTask<Void>(job::run,null){
+            @Override protected void done(){main.post(owner::finishCloudSync);}
+        };
+        pending=task;
+        worker.execute(task);
     }
     private static void notice(MainActivity owner,String key,Object... values){
         main.post(()->{if(!owner.isDestroyed()&&!owner.isFinishing()&&SteamCloudUi.enabled(owner))
-            Toast.makeText(owner,String.format(Locale.getDefault(),UiText.key(owner,key),values),Toast.LENGTH_LONG).show();});
+            Toast.makeText(owner,String.format(Locale.getDefault(),UiText.key(owner,key),values),
+                    key.equals("cloud_auto_start")?Toast.LENGTH_SHORT:Toast.LENGTH_LONG).show();});
     }
 
     private final MainActivity owner;
@@ -55,7 +57,7 @@ final class SteamCloudSync {
     private final int ticket=generation;
     private final Map<String,byte[]> outgoing=new LinkedHashMap<>();
     private int imports,exports;
-    private boolean skipped;
+    private boolean skipped,progressChanged;
     private String phase="login";
     private SteamCloudSync(MainActivity activity,boolean manual){owner=activity;this.manual=manual;}
     private void active()throws InterruptedException{
@@ -65,12 +67,21 @@ final class SteamCloudSync {
     private void run(){
         try{
             active();
+            if(!manual)notice(owner,"cloud_auto_start");
+            ConnectivityManager cm=owner.getSystemService(ConnectivityManager.class);
+            NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if(caps==null||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)){
+                notice(owner,"cloud_offline");
+                return;
+            }
             try(SteamCloudAuth.Connection login=SteamCloudAuth.connect(owner)){
                 sync(login.getTransport(),owner.getSharedPreferences("cloud-slots-"+login.getAccount(),Context.MODE_PRIVATE));
             }
             android.util.Log.i("WoH.Cloud","Sync complete: imported="+imports+" exported="+exports+
                     " progressUpload="+outgoing.containsKey(GDB)+" skipped="+skipped);
-            if(!skipped&&(manual||imports>0))notice(owner,"cloud_synced",imports,exports);
+            if(skipped)notice(owner,"cloud_partial");
+            else if(imports>0||exports>0)notice(owner,"cloud_synced",imports,exports);
+            else notice(owner,progressChanged?"cloud_progress_synced":"cloud_current");
         }catch(SteamCloudAuth.AccountMismatch mismatch){notice(owner,"cloud_account_mismatch");}
         catch(SteamCloudAuth.LoginRequired expired){
             if(manual)main.post(()->SteamCloudAuth.login(owner));
@@ -84,7 +95,7 @@ final class SteamCloudSync {
                 for(StackTraceElement frame:cause.getStackTrace())
                     if(frame.getClassName().startsWith("org.mahoyo.port.")){location=frame.getFileName()+":"+frame.getLineNumber();break;}
                 android.util.Log.w("WoH.Cloud","Sync deferred during "+phase+": "+cause.getClass().getSimpleName()+" "+location);
-                if(manual||exports>0)notice(owner,"cloud_failed");
+                notice(owner,"cloud_failed");
             }
         }
     }
@@ -144,8 +155,30 @@ final class SteamCloudSync {
         }
         if(snapshot.getFiles().containsKey(GDB))incoming.put(GDB,cloud.download(snapshot,GDB));
         cloud.verify(snapshot);active();
+        // Check without pausing playback or taking over either window. Re-read under
+        // the normal save lock below before applying anything, since play can continue.
+        phase="comparison";
+        try(SaveArchive.Archive current=SaveSyncMerge.snapshot(saves,thumbs,owner.getCacheDir())){
+            String[] hashes=new String[N];
+            for(int i:current.slots())hashes[i]=SaveArchive.hash(current.files.get(save(i)));
+            int[] pairs=pairing.clone();
+            String[] lastLocal=priorLocal.clone(),lastCloud=priorCloud.clone();
+            SharedPreferences.Editor matches=state.edit();
+            matchCopies(current,incoming,pairs,hashes,remote,lastLocal,lastCloud,matches);
+            SteamCloudPlan check=new SteamCloudPlan(pairs,hashes,remote,lastLocal,lastCloud);
+            if(!check.hasTransfers()&&(!incoming.containsKey(GDB)||progressEdits(current,incoming.get(GDB)).isEmpty())){
+                active();
+                if(!Arrays.equals(lastLocal,priorLocal)&&!matches.commit())throw new IOException("Cannot save Cloud pairing");
+                for(int i=1;i<N;i++)if(check.actions[i]==CONFLICT){
+                    skipped=true;
+                    notice(owner,"cloud_conflict",i);
+                }
+                return;
+            }
+        }
+        active();
         phase="conversion";
-        owner.beginSaveSync();
+        owner.beginSaveSync(true);
         try(SaveArchive.Archive updates=new SaveArchive.Archive(owner.getCacheDir())){
             SaveArchive.recover(saves,thumbs,journal);
             try(SaveArchive.Archive before=SaveSyncMerge.snapshot(saves,thumbs,owner.getCacheDir())){
@@ -244,13 +277,17 @@ final class SteamCloudSync {
                 result.getInt("section"),result.getInt("page"),source.lastModified());
         return position.export(Files.readAllBytes(source.toPath()),SteamCloudThumbnail.pixels(before.files.get(thumb(slot))));
     }
-    private void progress(SaveArchive.Archive before,SaveArchive.Archive updates,byte[] gdb)throws Exception{
+    private static Map<String,byte[]> progressEdits(SaveArchive.Archive before,byte[] gdb)throws Exception{
         Map<String,byte[]> current=new HashMap<>();
         for(String name:SaveCommon.NAMES){
             File f=before.files.get("saves/"+name);
             if(f!=null)current.put(name,Files.readAllBytes(f.toPath()));
         }
-        for(Map.Entry<String,byte[]> edit:SteamCloudProgress.merge(SteamSaveCodec.unpack(gdb),current).entrySet()){
+        return SteamCloudProgress.merge(SteamSaveCodec.unpack(gdb),current);
+    }
+    private void progress(SaveArchive.Archive before,SaveArchive.Archive updates,byte[] gdb)throws Exception{
+        for(Map.Entry<String,byte[]> edit:progressEdits(before,gdb).entrySet()){
+            progressChanged=true;
             String name=edit.getKey();
             if(GDB.equals(name)){
                 byte[] bytes=SteamSaveCodec.pack(edit.getValue());

@@ -9,6 +9,11 @@ final class SteamCloudPlan {
     final int[] remote;
     final Action[] actions;
 
+    boolean hasTransfers() {
+        for(Action action:actions)if(action==Action.PULL||action==Action.PUSH)return true;
+        return false;
+    }
+
     SteamCloudPlan(int[] previous,String[] local,String[] cloud,String[] lastLocal,String[] lastCloud) {
         remote=previous.clone();
         actions=new Action[remote.length];

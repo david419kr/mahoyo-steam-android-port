@@ -26,6 +26,47 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
     private static volatile java.lang.ref.WeakReference<MainActivity> syncOwner=new java.lang.ref.WeakReference<>(null);
     private String loadedSyncRevision="";
     private final SteamCloudUi cloudUi=new SteamCloudUi();
+    private Button titleSync;
+    private boolean cloudEnabled;
+    private boolean gridReady(){return slotDialog instanceof SlotGridDialog&&((SlotGridDialog)slotDialog).cloudReady();}
+    boolean cloudWindowReady(){return hasWindowFocus()||gridReady();}
+    private int cloudChecks;
+    boolean startCloudCheck(boolean manual){
+        // A manual tap can join an automatic check while it is still comparing saves.
+        if(manual){
+            cloudUi.showProgress(this);
+            if(cloudChecks>0)return false;
+        }
+        cloudChecks++;
+        return true;
+    }
+    void finishCloudSync(){
+        if(--cloudChecks>0||!cloudUi.busy())return;
+        if(!destroyed&&gridReady())((SlotGridDialog)slotDialog).reload(cloudUi::hideProgress);
+        else cloudUi.hideProgress();
+    }
+    private void layoutTitleSync(int inset){
+        boolean visible=cloudEnabled&&"title".equals(scene.json.optString("scene"))&&!frontendsActive()&&!inputSession.restricted();
+        if(visible&&titleSync==null){
+            titleSync=SteamCloudUi.syncButton(this,false);
+            root.addView(titleSync,new FrameLayout.LayoutParams(-2,dp(44),Gravity.TOP|Gravity.RIGHT));
+        }
+        if(titleSync==null)return;
+        titleSync.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(visible){
+            String label=UiText.key(this,"cloud_sync_now");
+            if(!label.contentEquals(titleSync.getText())){
+                titleSync.setText(label);
+                titleSync.setTooltipText(label);
+                titleSync.setContentDescription(UiText.key(this,"cloud_title")+" · "+label);
+            }
+            int margin=dp(12);
+            FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)titleSync.getLayoutParams();
+            if(p.rightMargin!=inset+margin){
+                p.rightMargin=inset+margin;p.topMargin=margin;titleSync.setLayoutParams(p);
+            }
+        }
+    }
     private void cloudReady(){
         if(!paused&&!destroyed&&scene!=null&&handle!=0&&!saveSyncBusy&&!errorModalOpen&&!settingsOpen)
             cloudUi.ready(this);
@@ -34,11 +75,14 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
     static MainActivity saveSyncOwner(){MainActivity owner=syncOwner.get();return owner==null||owner.destroyed?null:owner;}
     private void showSaveSyncStartup(){FrameLayout page=new FrameLayout(this);page.setBackgroundColor(0xff080f1d);LinearLayout box=new LinearLayout(this);box.setGravity(Gravity.CENTER);box.setOrientation(LinearLayout.VERTICAL);box.addView(new ProgressBar(this));TextView label=new TextView(this);label.setText(UiText.key(this,"save_sync_busy"));label.setTextColor(Color.WHITE);label.setTextSize(20);box.addView(label);page.addView(box,new FrameLayout.LayoutParams(-1,-1));setContentView(page);awaitSaveSyncStartup();}
     private void awaitSaveSyncStartup(){ui.postDelayed(()->{if(destroyed||isFinishing())return;if(SaveSyncProvider.active())awaitSaveSyncStartup();else recreate();},250);}
-    void beginSaveSync()throws Exception {
+    void beginSaveSync()throws Exception {beginSaveSync(false);}
+    void beginSaveSync(boolean cloud)throws Exception {
         java.util.concurrent.atomic.AtomicBoolean acquired=new java.util.concurrent.atomic.AtomicBoolean();
         FutureTask<Void> prepare=new FutureTask<>(()->{
-            if(destroyed||handle==0||root==null||saveSyncBusy||slotUiOpen||settingsOpen||historyOpen||historyLoading||errorModalOpen||readerPullOpen)throw new IOException("Close the game menu and wait for the game to be ready before synchronizing");
+            if(destroyed||isFinishing()||handle==0||root==null||saveSyncBusy||(!cloud&&cloudUi.busy())||
+                    (slotUiOpen&&!(cloud&&gridReady()))||settingsOpen||historyOpen||historyLoading||errorModalOpen||readerPullOpen)throw new IOException("Close the game menu and wait for the game to be ready before synchronizing");
             saveSyncBusy=true;acquired.set(true);cancelInputHold();ui.removeCallbacks(tick);if(audio!=null)audio.pause();if(moviePlayer!=null)moviePlayer.setPaused(true);updateChoiceInput();
+            if(cloud){cloudUi.showProgress(this);return null;}
             if(saveSyncOverlay==null){saveSyncOverlay=new FrameLayout(this);saveSyncOverlay.setBackgroundColor(0xdd080f1d);saveSyncOverlay.setClickable(true);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);box.addView(new ProgressBar(this));TextView label=new TextView(this);label.setText(UiText.key(this,"save_sync_busy"));label.setTextColor(Color.WHITE);label.setTextSize(20);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(18),0,0);box.addView(label);saveSyncOverlay.addView(box,new FrameLayout.LayoutParams(-1,-1));root.addView(saveSyncOverlay,new FrameLayout.LayoutParams(-1,-1));}saveSyncOverlay.setVisibility(View.VISIBLE);return null;
         });
         try{
@@ -361,6 +405,7 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         if(bufferWidth!=surfaceBufferWidth||bufferHeight!=surfaceBufferHeight){surfaceBufferWidth=bufferWidth;surfaceBufferHeight=bufferHeight;surface.getHolder().setFixedSize(bufferWidth,bufferHeight);}
         boolean rails=width>height*16f/9f;float density=getResources().getDisplayMetrics().density,scaledDensity=getResources().getDisplayMetrics().scaledDensity;
         boolean catalog=frontendsActive(),intermission=teatimeActive(),effectiveMenu=!inputSession.restricted()&&!catalog&&TeatimeControlsView.reserve(intermission,menu);int contentWidth=width-(effectiveMenu&&rails?2*bar:0),contentHeight=height-(effectiveMenu&&!rails?bar:0);
+        layoutTitleSync(effectiveMenu&&rails?bar:0);
         int panelHeight=text.panelHeight(scene,prefs,contentWidth,contentHeight,density,scaledDensity);
         viewport=new Viewport(width,height,bar,effectiveMenu,prefs.dynamic(),scene.width,scene.height,panelHeight);if(historyDialog!=null)historyDialog.contentArea(viewport.content,width,height);TextOverlay.RenderState textState=text.prepare(scene,viewport,hidden);renderer.update(scene,viewport,prefs,hidden,textState);choice.bounds(viewport.content);updateChoiceInput();layoutInputProgress();text.setVisibility(scene.movie==null&&!intermission&&!catalog?View.VISIBLE:View.GONE);if(renderer.ready(scene)){text.present(scene,viewport,hidden);presentedTextVersion=scene.json.optLong("version",-1);}controls.setVisibility(intermission||catalog?View.GONE:View.VISIBLE);if(catalog)return;if(intermission){teatime.layout(width,height,bar,rails);return;}
         updateMenuStates();
@@ -547,7 +592,11 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         }
         if(saveTransfer!=null)saveTransfer.result(request,result,data);
     }
-    @Override protected void onResume(){super.onResume();if(root==null)return;AppUpdates.launch(this);try{Installation install=new Installation(this);if(!install.ready()||!install.dataAvailable()||!gameRoot.equals(install.dataRoot(install.read()))){recreate();return;}}catch(Exception error){recreate();return;}discardReaderPull(false);refreshUiLanguage();paused=false;settingsOpen=false;immersive();if(surface!=null)surface.onResume();if(audio!=null&&!saveSyncBusy)audio.resume();syncPlaybackPreferences(true);if(handle!=0){String revision=getSharedPreferences("save-sync",MODE_PRIVATE).getString("revision","");if(!revision.equals(loadedSyncRevision)){loadedSyncRevision=revision;command("progressImport","");}command("language",GameLanguage.effective(this));}updateCorePause();if(scene!=null){layoutScene();audio.update(scene.json.optJSONArray("audio"),this::assetFile);if(!slotUiOpen&&!errorModalOpen&&!historyLoading&&!historyOpen&&!historyClosing&&scene.json.optString("error","").isEmpty()&&scene.json.optLong("nextTickMs",0)>0)ui.post(tick);}if(moviePlayer!=null)moviePlayer.setPaused(saveSyncBusy);openTeatimeSave();maybeReturnToTitle();cloudReady();}
+    @Override protected void onStop(){
+        if(root!=null&&cloudEnabled&&!settingsOpen&&!isFinishing())cloudUi.background();
+        super.onStop();
+    }
+    @Override protected void onResume(){super.onResume();if(root==null)return;cloudEnabled=SteamCloudUi.enabled(this);AppUpdates.launch(this);try{Installation install=new Installation(this);if(!install.ready()||!install.dataAvailable()||!gameRoot.equals(install.dataRoot(install.read()))){recreate();return;}}catch(Exception error){recreate();return;}discardReaderPull(false);refreshUiLanguage();paused=false;settingsOpen=false;immersive();if(surface!=null)surface.onResume();if(audio!=null&&!saveSyncBusy)audio.resume();syncPlaybackPreferences(true);if(handle!=0){String revision=getSharedPreferences("save-sync",MODE_PRIVATE).getString("revision","");if(!revision.equals(loadedSyncRevision)){loadedSyncRevision=revision;command("progressImport","");}command("language",GameLanguage.effective(this));}updateCorePause();if(scene!=null){layoutScene();audio.update(scene.json.optJSONArray("audio"),this::assetFile);if(!slotUiOpen&&!errorModalOpen&&!historyLoading&&!historyOpen&&!historyClosing&&scene.json.optString("error","").isEmpty()&&scene.json.optLong("nextTickMs",0)>0)ui.post(tick);}if(moviePlayer!=null)moviePlayer.setPaused(saveSyncBusy);openTeatimeSave();maybeReturnToTitle();cloudReady();}
     @Override protected void onPause(){if(root==null){super.onPause();return;}if(!settingsOpen)discardReaderPull(false);haltReturn.invalidate();cancelInputHold();paused=true;updateChoiceInput();ui.removeCallbacks(tick);command("pause",Long.toString(SystemClock.uptimeMillis()));if(audio!=null)audio.pause();if(moviePlayer!=null)moviePlayer.setPaused(true);if(surface!=null)surface.onPause();super.onPause();}
     @Override public void dump(String prefix,FileDescriptor fd,PrintWriter writer,String[] args){super.dump(prefix,fd,writer,args);writer.println(prefix+"WoHUiError "+JSONObject.quote(lastError));writer.println(prefix+"WoHActivity paused="+paused+" destroyed="+destroyed+" menu="+menu+" hidden="+hidden+" historyLoading="+historyLoading+" historyOpen="+historyOpen+" staleRenderCommits="+staleRenderCommits+" staleRevealTextCommits="+staleRevealTextCommits+" presentedTextVersion="+presentedTextVersion+" transitionAck="+transitionHandshake.sent+" tickScheduled="+(Build.VERSION.SDK_INT>=29&&ui.hasCallbacks(tick)));Scene value=scene;if(value!=null)writer.println(prefix+"WoHState "+value.json);value=committedScene;if(value!=null)writer.println(prefix+"WoHRendered "+value.json);if(audio!=null)writer.println(prefix+"WoHAudio "+audio.debugState());if(renderer!=null){writer.println(prefix+"WoHWave "+renderer.waveDebugState());writer.println(prefix+"WoHNoise "+renderer.noiseDebugState());}}
     @Override public void onConfigurationChanged(Configuration config){if(root==null){super.onConfigurationChanged(config);return;}if(!settingsOpen)discardReaderPull(true);cancelInputHold();super.onConfigurationChanged(config);refreshUiLanguage();if(handle!=0)command("language",GameLanguage.effective(this));immersive();if(root!=null)root.post(this::layoutScene);}

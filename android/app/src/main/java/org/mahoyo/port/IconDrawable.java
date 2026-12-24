@@ -10,6 +10,12 @@ final class IconDrawable extends Drawable {
     IconDrawable(String id){this.id=id;paint.setColor(0xffe9f0e9);paint.setStrokeWidth(1.7f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);}
     @Override public void draw(Canvas canvas){canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(getBounds().width()/24f,getBounds().height()/24f);paint.setStyle(Paint.Style.STROKE);Path p=new Path();
         switch(id){
+            case "sync":
+                canvas.drawArc(4,4,20,20,200,130,false,paint);
+                canvas.drawArc(4,4,20,20,20,130,false,paint);
+                p.moveTo(19,3.5f);p.lineTo(19,8);p.lineTo(14.5f,8);
+                p.moveTo(5,20.5f);p.lineTo(5,16);p.lineTo(9.5f,16);
+                canvas.drawPath(p,paint);break;
             case "previous":p.moveTo(18,5);p.lineTo(8,12);p.lineTo(18,19);p.close();canvas.drawPath(p,paint);canvas.drawLine(5,5,5,19,paint);break;
             case "stop":canvas.drawRoundRect(5,5,19,19,1,1,paint);break;
             case "repeat":p.moveTo(5,8);p.lineTo(18,8);p.lineTo(15,5);p.moveTo(18,8);p.lineTo(15,11);p.moveTo(19,16);p.lineTo(6,16);p.lineTo(9,19);p.moveTo(6,16);p.lineTo(9,13);canvas.drawPath(p,paint);break;
