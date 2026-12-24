@@ -38,8 +38,13 @@ import java.security.Security
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicLong
 
-/** Created only by an explicit installation action. No session token is persisted. */
-class SteamSession(private val listener: Listener,private val supportedManifest:Long): Closeable {
+/** Only the separate, opt-in Cloud login can persist a refresh credential. */
+class SteamSession @JvmOverloads constructor(
+    private val callbacks: Listener?, private val supportedManifest: Long,
+    private val cloudLogin: android.content.Context? = null
+): Closeable {
+    private val listener get() = requireNotNull(callbacks)
+    private var authClientId = 0L
     interface Listener {
         fun status(stage: String)
         fun guard(email: String?, incorrect: Boolean, answer: CompletableFuture<String>)
@@ -63,14 +68,14 @@ class SteamSession(private val listener: Listener,private val supportedManifest:
     private var guard: CompletableFuture<String>?=null
     @Volatile private var codeFallback: CompletableFuture<Unit>?=null
     fun useGuardCode(){codeFallback?.complete(Unit)}
-    private fun post(action:()->Unit){main.post{if(scope.isActive)action()}}
+    private fun post(action:()->Unit){if(callbacks!=null)main.post{if(scope.isActive)action()}}
     private fun report(error:Exception){if(scope.isActive)post{listener.failed(if(error is CancellationException)AuthQrRetry.INTERRUPTED else error.message?:error.javaClass.simpleName)}}
     fun login(username: String,password: CharArray){scope.launch{
         try {
             val steam=connectToSteam()
             val details=AuthSessionDetails().apply {
                 this.username=username.trim();this.password=String(password);deviceFriendlyName="Mahoyo Unofficial Android Port"
-                clientOSType=EOSType.AndroidUnknown;persistentSession=false
+                clientOSType=EOSType.AndroidUnknown;persistentSession=cloudLogin!=null
             }
             password.fill('\u0000')
             post{listener.status("authenticating")}
@@ -96,10 +101,24 @@ class SteamSession(private val listener: Listener,private val supportedManifest:
         post{listener.status("connecting")};steam.connect();withTimeout(60000){connected.await()}
         return steam
     }
-    private suspend fun verifyOwnership(steam:SteamClient,auth:AuthPollResult){
+    private suspend fun signIn(steam:SteamClient,name:String,refresh:String):String {
         val user=requireNotNull(steam.getHandler(SteamUser::class.java))
-        user.logOn(LogOnDetails(username=auth.accountName,accessToken=auth.refreshToken,loginID=SecureRandom().nextInt(),shouldRememberPassword=false,clientOSType=EOSType.AndroidUnknown,machineName="Mahoyo Unofficial Android Port"))
-        val logged=withTimeout(60000){loggedOn.await()};check(logged.result==EResult.OK){"Steam logon: "+logged.result}
+        user.logOn(LogOnDetails(username=name,accessToken=refresh,loginID=SecureRandom().nextInt(),shouldRememberPassword=false,clientOSType=EOSType.AndroidUnknown,machineName="Mahoyo Unofficial Android Port"))
+        val logged=withTimeout(60000){loggedOn.await()}
+        if(callbacks==null && logged.result in setOf(EResult.InvalidPassword,EResult.Expired,EResult.Revoked,EResult.InvalidSignature,EResult.AccessDenied))
+            throw SteamCloudAuth.LoginRequired()
+        check(logged.result==EResult.OK){"Steam logon: "+logged.result}
+        return java.lang.Long.toUnsignedString(requireNotNull(steam.steamID).convertToUInt64())
+    }
+    internal fun connectCloud(name:String,refresh:String,account:String,clientId:Long,buildId:Long) = runBlocking {
+        check(callbacks==null)
+        val steam=connectToSteam()
+        if(signIn(steam,name,refresh)!=account)throw SteamCloudAuth.AccountMismatch()
+        SteamCloudTransport(steam,clientId,buildId)
+    }
+    private suspend fun verifyOwnership(steam:SteamClient,auth:AuthPollResult){
+        val steamId=signIn(steam,auth.accountName,auth.refreshToken)
+        if(cloudLogin!=null)SteamCloudAuth.checkAccount(cloudLogin,steamId)
         post{listener.status("ownership")}
         val list=withTimeout(60000){licenseList.await()};check(list.result==EResult.OK){"Steam licenses: "+list.result}
         val account=requireNotNull(steam.steamID).accountID
@@ -115,13 +134,17 @@ class SteamSession(private val listener: Listener,private val supportedManifest:
         val ticket=withTimeout(60000){apps.getAppOwnershipTicket(Installation.APP_ID).await()}
         check(ticket.result==EResult.OK&&ticket.appID==Installation.APP_ID&&ticket.ticket.isNotEmpty()){"Steam ownership confirmation failed: "+ticket.result}
         licenses=owned;verified=true
-        post{listener.owned(java.lang.Long.toUnsignedString(requireNotNull(steam.steamID).convertToUInt64()))}
-        querySize(steam,apps)
+        if(cloudLogin!=null){
+            currentCoroutineContext().ensureActive()
+            SteamCloudAuth.remember(cloudLogin,steamId,auth.accountName,auth.refreshToken,authClientId)
+        }
+        post{listener.owned(steamId)}
+        if(cloudLogin==null)querySize(steam,apps)
     }
     fun loginQr(){scope.launch {
         try{
             val steam=connectToSteam()
-            val details=AuthSessionDetails().apply{deviceFriendlyName="Mahoyo Unofficial Android Port";clientOSType=EOSType.AndroidUnknown;persistentSession=false}
+            val details=AuthSessionDetails().apply{deviceFriendlyName="Mahoyo Unofficial Android Port";clientOSType=EOSType.AndroidUnknown;persistentSession=cloudLogin!=null}
             val auth=withTimeout(300000){
                 val qr=steam.authentication.beginAuthSessionViaQR(details,scope).await()
                 qr.challengeUrlChanged=IChallengeUrlChanged{updated->if(updated!=null)post{listener.qr(updated.challengeUrl)}}
@@ -134,7 +157,7 @@ class SteamSession(private val listener: Listener,private val supportedManifest:
     }}
     private suspend fun approval(session:AuthSession,waitFirst:Boolean):AuthPollResult{
         if(waitFirst)delay(AuthTiming.pollMillis(session.pollingInterval))
-        while(true){session.pollAuthSessionStatus(scope).await()?.let{return it};delay(AuthTiming.pollMillis(session.pollingInterval))}
+        while(true){session.pollAuthSessionStatus(scope).await()?.let{authClientId=session.clientID;return it};delay(AuthTiming.pollMillis(session.pollingInterval))}
     }
     private suspend fun credentials(session:CredentialsAuthSession):AuthPollResult{
         val none=EAuthSessionGuardType.k_EAuthSessionGuardType_None

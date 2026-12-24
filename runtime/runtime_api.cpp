@@ -1330,9 +1330,7 @@ struct Runtime final:mahoyo::vm::Host {
         auto candidate=seenImages;candidate.insert(name);std::ostringstream rows;rows<<"WOHSEEN1\n";for(const auto& item:candidate)rows<<std::quoted(item)<<'\n';
         auto bytes=rows.str();mahoyo::save::Document document;document.hostExtra.assign(bytes.begin(),bytes.end());mahoyo::save::writeAtomic(seenPath(),document);seenImages.swap(candidate);
     }
-    void saveGame(int slot) {
-        if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
-        if(slot<1||slot>12)throw mahoyo::save::Error("Invalid save slot");
+    mahoyo::save::Document saveDocument() {
         if(!canSaveNow())throw mahoyo::save::Error("Save is available after the current transition");
         if(!flushShared())throw mahoyo::save::Error(notice);
         mahoyo::save::Document document;document.vm=machine->saveState();document.history=history;document.text=paragraph;document.textLine=uint32_t(textLine);document.hidden=hidden;
@@ -1382,6 +1380,12 @@ struct Runtime final:mahoyo::vm::Host {
         mahoyo::host_state20::write(effectData,hostState,activeEffectIds,layerIds);
         mahoyo::language::writeTextState(effectData,{languageAssets.edition(),languageAssets.current(),paragraphSources,historySources});
         auto extra=effectData.str();document.hostExtra.assign(extra.begin(),extra.end());
+        return document;
+    }
+    void saveGame(int slot) {
+        if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
+        if(slot<1||slot>12)throw mahoyo::save::Error("Invalid save slot");
+        auto document=saveDocument();
         std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);activeSlot=slot;notice="Saved";
     }
     void loadGame(int slot) {
@@ -2148,6 +2152,7 @@ struct Runtime final:mahoyo::vm::Host {
         return total>active?total-active:0;
     }
 #include "history_rewind.inc"
+#include "steam_checkpoint.inc"
     std::string snapshot(bool historyPreview=false) {
         bool scheduled=(!paused&&error.empty()&&mode!="history"&&wait!="transitionReady"&&wait!="movieReady"&&((inputRegion.needsTick()|| !opening.active()&&(alphaRules.running()||particleOverlays.needsTimedUpdates()||waveScheduled()||globalShakeBusy()||layerShakeBusy()||intermission.needsTick()||musicNeedsTick()||windowFade.active()||reveal.active()||!fades.empty()||std::any_of(effects.begin(),effects.end(),[](const Effect& e){return !e.paused;})||!motions.empty()||!transforms.empty()||!shakes.empty()))||!audioFades.empty()||!pendingSounds.empty()||!pendingVolumeFades.empty()||wait=="frame"||wait=="animation"||wait=="transition"||wait=="budget"||(wait=="voice"&&(skipping||!voicePlaying()))||((skipping||(automatic&&(tick<deadline||!voicePlaying())))&&wait=="input")));int noiseWake=(!paused&&error.empty()&&(mode=="play"||mode=="teatime")&&!opening.active()&&wait!="transitionReady"&&wait!="movieReady")?noise.minimumPeriod():0;int nextTick=scheduled?16:noiseWake;tickBootstrapMs=nextTick?nextTick:16;if(!nextTick)havePlatformTime=false;
         const auto currentScreenWave=screenWaveJson();const auto currentParticles=particleOverlays.json();
@@ -2213,6 +2218,12 @@ const char* invalid="{\"error\":\"Invalid runtime handle\"}";
 extern "C" uint64_t woh_create(const char* root) {std::lock_guard<std::mutex> lock(mutex);auto id=nextHandle++;runtimes[id]=std::make_unique<Runtime>(root);return id;}
 extern "C" uint64_t woh_create_configured(const char* root,const char* edition,const char* language) {std::lock_guard<std::mutex> lock(mutex);auto id=nextHandle++;runtimes[id]=std::make_unique<Runtime>(root,edition,language);return id;}
 extern "C" const char* woh_command(uint64_t id,const char* type,const char* payload) {std::lock_guard<std::mutex> lock(mutex);auto i=runtimes.find(id);if(i==runtimes.end())return invalid;if(std::string(type?type:"")=="historyPreview")return guardedSnapshot(*i->second,true);
+    if(type&&(std::string(type)=="steamInspect"||std::string(type)=="steamImport")){
+        auto& runtime=*i->second;
+        try{runtime.result=runtime.steamCheckpoint(type,payload?payload:"");}
+        catch(const std::exception& e){runtime.result="{\"ok\":false,\"error\":"+quote(e.what())+"}";}
+        return runtime.result.c_str();
+    }
     if(std::string(type?type:"")=="historyRewind"){
         try{auto replacement=i->second->rewindHistory(payload?payload:"");i->second->isolatedReplay=true;i->second=std::move(replacement);i->second->isolatedReplay=false;}
         catch(const std::exception& error){i->second->notice="Unable to restore this history scene.";i->second->rewindFailure=error.what();}

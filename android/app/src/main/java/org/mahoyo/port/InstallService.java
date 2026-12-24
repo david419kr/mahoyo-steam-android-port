@@ -6,12 +6,13 @@ import android.os.*;
 import java.io.*;
 import java.util.concurrent.*;
 import java.util.concurrent.CompletableFuture;
-/** Installation-only service; never started by a ready game's offline startup. */
+/** Installation and explicit Cloud sign-in. Offline play never requires this service. */
 public final class InstallService extends Service implements SteamSession.Listener {
  final class LocalBinder extends Binder {InstallService service(){return InstallService.this;}}
  interface Observer {void changed();}
  private final LocalBinder binder=new LocalBinder();private final ExecutorService worker=Executors.newSingleThreadExecutor();private final Handler main=new Handler(Looper.getMainLooper());
  private Observer observer;private SteamSession session;private Future<?> job;private CompletableFuture<String> guard;private PowerManager.WakeLock wakeLock;private SteamBuild downloadSource;final TransferStats transfer=new TransferStats();private final AuthQrRetry qrRetry=new AuthQrRetry();
+ private boolean cloudLogin;
  private LanQrServer qrLan;private long qrLanGeneration;private boolean qrLanForeground;String qrLanUrl="",qrLanError="";boolean qrLanStarting;
  String stage="choose",error="",email="",qrChallenge="";int retryAction=InstallRetry.OPTIONS;private int authMethod=InstallRetry.OPTIONS;boolean incorrect=false,canEnterGuardCode=false;long done=0,total=0,estimatedDownload=0,estimatedInstall=17_995_889_669L;float fraction=0;private boolean foreground=false;private long lastProgress=0;private volatile long operation=0;
  @Override public IBinder onBind(Intent intent){return binder;}
@@ -19,9 +20,9 @@ public final class InstallService extends Service implements SteamSession.Listen
  void observe(Observer value){observer=value;if(value!=null)value.changed();}
  boolean busy(){return stage.equals("connecting")||stage.equals("authenticating")||stage.equals("ownership")||stage.equals("guard")||stage.equals("mobile")||stage.equals("qr")||stage.equals("downloading")||stage.equals("verifying")||stage.equals("preparing")||stage.equals("importing");}
  private void changed(){if(observer!=null)observer.changed();if(foreground)notification();}
- private SteamSession newSteamSession()throws Exception{org.json.JSONObject profile=SteamBuild.profile(this).getJSONObject("steam");if(profile.getInt("appId")!=Installation.APP_ID||profile.getInt("depotId")!=2052411)throw new IOException("Unsupported Steam profile");return new SteamSession(this,Long.parseUnsignedLong(profile.getString("manifestId")));}
- void login(String username,char[] password){if(busy()){java.util.Arrays.fill(password,'\0');return;}authMethod=InstallRetry.PASSWORD;retryAction=InstallRetry.OPTIONS;qrRetry.clear();try{disconnect();error="";session=newSteamSession();stage="connecting";changed();session.login(username,password);}catch(Exception e){java.util.Arrays.fill(password,'\0');failed(e.getMessage());}}
- void loginQr(){if(busy())return;stopQrLan();authMethod=InstallRetry.QR;retryAction=InstallRetry.OPTIONS;qrRetry.start(SystemClock.elapsedRealtime());qrAttempt();}
+ private SteamSession newSteamSession()throws Exception{org.json.JSONObject profile=SteamBuild.profile(this).getJSONObject("steam");if(profile.getInt("appId")!=Installation.APP_ID||profile.getInt("depotId")!=2052411)throw new IOException("Unsupported Steam profile");return new SteamSession(this,Long.parseUnsignedLong(profile.getString("manifestId")),cloudLogin?getApplicationContext():null);}
+ void login(String username,char[] password,boolean cloud){if(busy()){java.util.Arrays.fill(password,'\0');return;}cloudLogin=cloud;authMethod=InstallRetry.PASSWORD;retryAction=InstallRetry.OPTIONS;qrRetry.clear();try{disconnect();error="";session=newSteamSession();stage="connecting";changed();session.login(username,password);}catch(Exception e){java.util.Arrays.fill(password,'\0');failed(e.getMessage());}}
+ void loginQr(boolean cloud){if(busy())return;cloudLogin=cloud;stopQrLan();authMethod=InstallRetry.QR;retryAction=InstallRetry.OPTIONS;qrRetry.start(SystemClock.elapsedRealtime());qrAttempt();}
  private void qrAttempt(){try{disconnectSteam();if(qrLan!=null)qrLan.update(null);error="";stage="connecting";session=newSteamSession();changed();session.loginQr();}catch(Exception e){failed(e.getMessage());}}
  void submitGuard(String code){CompletableFuture<String> answer=guard;if(stage.equals("guard")&&answer!=null&&!answer.isDone()){guard=null;stage="authenticating";changed();answer.complete(code.trim());}}
  void useGuardCode(){if(stage.equals("mobile")&&canEnterGuardCode&&session!=null){canEnterGuardCode=false;session.useGuardCode();}}
@@ -31,7 +32,9 @@ public final class InstallService extends Service implements SteamSession.Listen
  @Override public void guard(String email,boolean incorrect,CompletableFuture<String> answer){this.email=email==null?"":email;this.incorrect=incorrect;guard=answer;stage="guard";changed();}
  @Override public void qr(String challenge){qrChallenge=challenge;stage="qr";refreshQrLan();changed();}
  @Override public void mobileApproval(boolean codeAllowed){canEnterGuardCode=codeAllowed;stage="mobile";changed();}
- @Override public void owned(String steamId){stopQrLan();qrRetry.clear();try{Installation install=new Installation(this);install.confirmOwnership(steamId);stage="choose";
+ @Override public void owned(String steamId){stopQrLan();qrRetry.clear();
+  if(cloudLogin){disconnectSteam();stage="cloudReady";changed();return;}
+  try{Installation install=new Installation(this);install.confirmOwnership(steamId);stage="choose";
   if(install.dataAvailable()&&!"official".equals(install.read().optString("edition")))download();else changed();}catch(Exception e){failed(e.getMessage());}}
  void toggleQrLan(){if(qrLan!=null||qrLanStarting){stopQrLan();changed();return;}if(!stage.equals("qr")||qrChallenge.isEmpty())return;long ticket=++qrLanGeneration;qrLanStarting=true;qrLanError="";
   try{beginForeground();qrLanForeground=true;}catch(Exception failure){stopForegroundWork();qrLanStarting=false;qrLanError=getString(R.string.setup_qr_lan_unavailable);changed();return;}changed();

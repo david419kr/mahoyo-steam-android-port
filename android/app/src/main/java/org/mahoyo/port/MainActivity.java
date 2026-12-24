@@ -25,21 +25,38 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity implements SceneRenderer.Assets,MoviePlayer.Assets {
     private static volatile java.lang.ref.WeakReference<MainActivity> syncOwner=new java.lang.ref.WeakReference<>(null);
     private String loadedSyncRevision="";
+    private final SteamCloudUi cloudUi=new SteamCloudUi();
+    private void cloudReady(){
+        if(!paused&&!destroyed&&scene!=null&&handle!=0&&!saveSyncBusy&&!errorModalOpen&&!settingsOpen)
+            cloudUi.ready(this);
+    }
     private volatile boolean saveSyncBusy;private FrameLayout saveSyncOverlay;
     static MainActivity saveSyncOwner(){MainActivity owner=syncOwner.get();return owner==null||owner.destroyed?null:owner;}
     private void showSaveSyncStartup(){FrameLayout page=new FrameLayout(this);page.setBackgroundColor(0xff080f1d);LinearLayout box=new LinearLayout(this);box.setGravity(Gravity.CENTER);box.setOrientation(LinearLayout.VERTICAL);box.addView(new ProgressBar(this));TextView label=new TextView(this);label.setText(UiText.key(this,"save_sync_busy"));label.setTextColor(Color.WHITE);label.setTextSize(20);box.addView(label);page.addView(box,new FrameLayout.LayoutParams(-1,-1));setContentView(page);awaitSaveSyncStartup();}
     private void awaitSaveSyncStartup(){ui.postDelayed(()->{if(destroyed||isFinishing())return;if(SaveSyncProvider.active())awaitSaveSyncStartup();else recreate();},250);}
     void beginSaveSync()throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean acquired=new java.util.concurrent.atomic.AtomicBoolean();
         FutureTask<Void> prepare=new FutureTask<>(()->{
             if(destroyed||handle==0||root==null||saveSyncBusy||slotUiOpen||settingsOpen||historyOpen||historyLoading||errorModalOpen||readerPullOpen)throw new IOException("Close the game menu and wait for the game to be ready before synchronizing");
-            saveSyncBusy=true;cancelInputHold();ui.removeCallbacks(tick);if(audio!=null)audio.pause();if(moviePlayer!=null)moviePlayer.setPaused(true);updateChoiceInput();
+            saveSyncBusy=true;acquired.set(true);cancelInputHold();ui.removeCallbacks(tick);if(audio!=null)audio.pause();if(moviePlayer!=null)moviePlayer.setPaused(true);updateChoiceInput();
             if(saveSyncOverlay==null){saveSyncOverlay=new FrameLayout(this);saveSyncOverlay.setBackgroundColor(0xdd080f1d);saveSyncOverlay.setClickable(true);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);box.addView(new ProgressBar(this));TextView label=new TextView(this);label.setText(UiText.key(this,"save_sync_busy"));label.setTextColor(Color.WHITE);label.setTextSize(20);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(18),0,0);box.addView(label);saveSyncOverlay.addView(box,new FrameLayout.LayoutParams(-1,-1));root.addView(saveSyncOverlay,new FrameLayout.LayoutParams(-1,-1));}saveSyncOverlay.setVisibility(View.VISIBLE);return null;
         });
         try{
             if(Looper.myLooper()==Looper.getMainLooper())prepare.run();else ui.post(prepare);prepare.get(30,TimeUnit.SECONDS);
             engine.submit(()->{if(destroyed||handle==0)throw new IOException("The game closed during synchronization");NativeBridge.command(handle,"skip","0");NativeBridge.command(handle,"pause","");JSONObject prepared=new JSONObject(NativeBridge.command(handle,"backupPrepare",""));if(!prepared.optString("notice").equals("Save backup ready."))throw new IOException("Could not flush game progress for synchronization");return null;}).get(30,TimeUnit.SECONDS);
             CompletableFuture<Void> idle=new CompletableFuture<>();slotThumbnails.transfer(()->idle.complete(null));idle.get(30,TimeUnit.SECONDS);
-        }catch(Exception failure){endSaveSync();throw failure;}
+        }catch(Exception failure){
+            prepare.cancel(false);
+            // A rejected concurrent request must not release the other sync's pause.
+            if(acquired.get())endSaveSync();
+            throw failure;
+        }
+    }
+    JSONObject cloudCommand(String type,String payload)throws Exception {
+        return engine.submit(()->{
+            if(destroyed||handle==0||!saveSyncBusy)throw new IOException("No active save synchronization");
+            return new JSONObject(NativeBridge.command(handle,type,payload));
+        }).get();
     }
     void importSaveSyncProgress()throws Exception {engine.submit(()->{if(destroyed||handle==0)throw new IOException("The game closed during synchronization");JSONObject result=new JSONObject(NativeBridge.command(handle,"progressImport",""));if(!result.optString("notice").equals("Imported progress refreshed."))throw new IOException("Could not refresh synchronized game progress");return null;}).get(30,TimeUnit.SECONDS);}
     void endSaveSync(){saveSyncBusy=false;ui.post(()->{if(destroyed||root==null)return;if(saveSyncOverlay!=null)saveSyncOverlay.setVisibility(View.GONE);if(!paused){if(audio!=null)audio.resume();if(moviePlayer!=null)moviePlayer.setPaused(false);}updateCorePause();});}
@@ -119,7 +136,7 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         surface.setOnTouchListener((v,event)->touch(event));audio=new AudioBus(this,prefs,message->command("audioError",message),message->command("audioEnded",message));audio.setHistoryReplayListener((type,payload)->command(type,payload));
         if(!GameResources.available(this,gameRoot)){missingData();return;}
         dataProgress=new ProgressBar(this);FrameLayout.LayoutParams progress=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.CENTER);root.addView(dataProgress,progress);
-        engine.execute(()->{try{SaveArchive.recover(slotThumbnails.saves,slotThumbnails.sidecars,new File(getFilesDir(),"save-transfer"));gameData=new GameResources(this,gameRoot);DialogueArt.load(gameData);if(destroyed)return;handle=NativeBridge.createConfigured(gameRoot.getPath(),GameLanguage.edition(this),GameLanguage.effective(this));String snapshot=NativeBridge.snapshot(handle);ui.post(()->{if(!destroyed){dataProgress.setVisibility(View.GONE);apply(snapshot);}});}catch(Exception e){ui.post(()->{if(!destroyed){dataProgress.setVisibility(View.GONE);error(UiText.format(this,"game_data_error",e.getMessage()));}});}});
+        engine.execute(()->{try{SaveArchive.recover(slotThumbnails.saves,slotThumbnails.sidecars,new File(getFilesDir(),"save-transfer"));gameData=new GameResources(this,gameRoot);DialogueArt.load(gameData);if(destroyed)return;handle=NativeBridge.createConfigured(gameRoot.getPath(),GameLanguage.edition(this),GameLanguage.effective(this));String snapshot=NativeBridge.snapshot(handle);ui.post(()->{if(!destroyed){dataProgress.setVisibility(View.GONE);apply(snapshot);cloudReady();}});}catch(Exception e){ui.post(()->{if(!destroyed){dataProgress.setVisibility(View.GONE);error(UiText.format(this,"game_data_error",e.getMessage()));}});}});
     }
     private GameAsset assetFile(String name){GameResources data=gameData;if(data==null)throw new IllegalStateException("Game data is not ready");return data.file(name);}
     @Override public GameAsset file(String name){return assetFile(name);}
@@ -212,7 +229,7 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         MainHaltReturn.Ticket ticket=haltReturn.claim(value,ready,value.json.optLong("version",-1),value.json.optString("module",""),value.json.optLong("instructions",-1),value.json.optLong("modulePc",-1));
         if(ticket!=null)command("title","",null,ticket);
     }
-    private void openSettings(){settingsOpen=true;haltReturn.invalidate();startActivity(new Intent(this,SettingsActivity.class),android.app.ActivityOptions.makeCustomAnimation(this,R.anim.settings_enter_bottom,R.anim.settings_stay).toBundle());}
+    private void openSettings(){settingsOpen=true;haltReturn.invalidate();startActivityForResult(new Intent(this,SettingsActivity.class),SteamCloudUi.SETTINGS,android.app.ActivityOptions.makeCustomAnimation(this,R.anim.settings_enter_bottom,R.anim.settings_stay).toBundle());}
     private boolean readerPullBlocksGame(){return readerPullOpen&&readerPullCommit;}
     private void showReaderPull(){
         if(!readerPullOpen){
@@ -246,7 +263,7 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         float[] end=ReaderGesture.offset(readerPullAction,readerPullCommit?Float.MAX_VALUE:0,root.getWidth(),root.getHeight());
         view.animate().translationX(end[0]).translationY(end[1]).setDuration(readerPullCommit?220:160).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(()->{
             if(readerPullCommit&&!destroyed&&!paused&&readerPullOpen){
-                if(readerPullAction==ReaderGesture.SETTINGS){settingsOpen=true;long serial=readerPullSerial;Intent next=new Intent(this,SettingsActivity.class).putExtra("previewReady",new android.os.ResultReceiver(ui){@Override protected void onReceiveResult(int code,Bundle data){settingsPreviewReady(serial);}});startActivity(next,android.app.ActivityOptions.makeCustomAnimation(this,0,0).toBundle());overridePendingTransition(0,0);}
+                if(readerPullAction==ReaderGesture.SETTINGS){settingsOpen=true;long serial=readerPullSerial;Intent next=new Intent(this,SettingsActivity.class).putExtra("previewReady",new android.os.ResultReceiver(ui){@Override protected void onReceiveResult(int code,Bundle data){settingsPreviewReady(serial);}});startActivityForResult(next,SteamCloudUi.SETTINGS,android.app.ActivityOptions.makeCustomAnimation(this,0,0).toBundle());overridePendingTransition(0,0);}
                 else{readerPullOpeningSession=true;if(readerPullAction==ReaderGesture.HISTORY)history(true,readerPullSerial);else slots(readerPullAction==ReaderGesture.SAVE?"save":"load",()->{},()->true,true,readerPullSerial);}
             }else discardReaderPull(true);
         }).start();
@@ -410,8 +427,10 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
                         pendingSlotThumbnail=image;
                         command("save",Integer.toString(entry.slot),next->{
                             android.graphics.Bitmap captured=pendingSlotThumbnail;pendingSlotThumbnail=null;
-                            if(live.getAsBoolean()&&next!=null&&next.json.optString("notice").equals("Saved"))engine.execute(()->slotThumbnails.saved(entry.slot,captured));else if(captured!=null)captured.recycle();
+                            boolean saved=live.getAsBoolean()&&next!=null&&next.json.optString("notice").equals("Saved");
+                            if(saved)engine.execute(()->slotThumbnails.saved(entry.slot,captured));else if(captured!=null)captured.recycle();
                             flow.operationEnded();finish.run();
+                            if(saved&&SteamCloudUi.enabled(this))SteamCloudSync.saved(this);
                         });
                     });else command("load",Integer.toString(entry.slot),next->{flow.operationEnded();finish.run();});
                 }).create();slotConfirmation=confirm;confirm.setOnDismissListener(dialog->{if(slotConfirmation==confirm)slotConfirmation=null;flow.confirmClosed();finish.run();});confirm.show();
@@ -520,15 +539,22 @@ public final class MainActivity extends Activity implements SceneRenderer.Assets
         UiText.refresh(this);String selected=UiText.language();if(selected.equals(activityUiLanguage))return;
         activityUiLanguage=selected;menuGeometry.invalidate();if(root!=null)UiText.refreshTree(root);
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(saveTransfer!=null)saveTransfer.result(request,result,data);}
-    @Override protected void onResume(){super.onResume();if(root==null)return;AppUpdates.launch(this);try{Installation install=new Installation(this);if(!install.ready()||!install.dataAvailable()||!gameRoot.equals(install.dataRoot(install.read()))){recreate();return;}}catch(Exception error){recreate();return;}discardReaderPull(false);refreshUiLanguage();paused=false;settingsOpen=false;immersive();if(surface!=null)surface.onResume();if(audio!=null&&!saveSyncBusy)audio.resume();syncPlaybackPreferences(true);if(handle!=0){String revision=getSharedPreferences("save-sync",MODE_PRIVATE).getString("revision","");if(!revision.equals(loadedSyncRevision)){loadedSyncRevision=revision;command("progressImport","");}command("language",GameLanguage.effective(this));}updateCorePause();if(scene!=null){layoutScene();audio.update(scene.json.optJSONArray("audio"),this::assetFile);if(!slotUiOpen&&!errorModalOpen&&!historyLoading&&!historyOpen&&!historyClosing&&scene.json.optString("error","").isEmpty()&&scene.json.optLong("nextTickMs",0)>0)ui.post(tick);}if(moviePlayer!=null)moviePlayer.setPaused(saveSyncBusy);openTeatimeSave();maybeReturnToTitle();}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==SteamCloudUi.SETTINGS||request==SteamCloudAuth.LOGIN){
+            if(result==RESULT_OK)cloudUi.requestOnReturn();
+            return;
+        }
+        if(saveTransfer!=null)saveTransfer.result(request,result,data);
+    }
+    @Override protected void onResume(){super.onResume();if(root==null)return;AppUpdates.launch(this);try{Installation install=new Installation(this);if(!install.ready()||!install.dataAvailable()||!gameRoot.equals(install.dataRoot(install.read()))){recreate();return;}}catch(Exception error){recreate();return;}discardReaderPull(false);refreshUiLanguage();paused=false;settingsOpen=false;immersive();if(surface!=null)surface.onResume();if(audio!=null&&!saveSyncBusy)audio.resume();syncPlaybackPreferences(true);if(handle!=0){String revision=getSharedPreferences("save-sync",MODE_PRIVATE).getString("revision","");if(!revision.equals(loadedSyncRevision)){loadedSyncRevision=revision;command("progressImport","");}command("language",GameLanguage.effective(this));}updateCorePause();if(scene!=null){layoutScene();audio.update(scene.json.optJSONArray("audio"),this::assetFile);if(!slotUiOpen&&!errorModalOpen&&!historyLoading&&!historyOpen&&!historyClosing&&scene.json.optString("error","").isEmpty()&&scene.json.optLong("nextTickMs",0)>0)ui.post(tick);}if(moviePlayer!=null)moviePlayer.setPaused(saveSyncBusy);openTeatimeSave();maybeReturnToTitle();cloudReady();}
     @Override protected void onPause(){if(root==null){super.onPause();return;}if(!settingsOpen)discardReaderPull(false);haltReturn.invalidate();cancelInputHold();paused=true;updateChoiceInput();ui.removeCallbacks(tick);command("pause",Long.toString(SystemClock.uptimeMillis()));if(audio!=null)audio.pause();if(moviePlayer!=null)moviePlayer.setPaused(true);if(surface!=null)surface.onPause();super.onPause();}
     @Override public void dump(String prefix,FileDescriptor fd,PrintWriter writer,String[] args){super.dump(prefix,fd,writer,args);writer.println(prefix+"WoHUiError "+JSONObject.quote(lastError));writer.println(prefix+"WoHActivity paused="+paused+" destroyed="+destroyed+" menu="+menu+" hidden="+hidden+" historyLoading="+historyLoading+" historyOpen="+historyOpen+" staleRenderCommits="+staleRenderCommits+" staleRevealTextCommits="+staleRevealTextCommits+" presentedTextVersion="+presentedTextVersion+" transitionAck="+transitionHandshake.sent+" tickScheduled="+(Build.VERSION.SDK_INT>=29&&ui.hasCallbacks(tick)));Scene value=scene;if(value!=null)writer.println(prefix+"WoHState "+value.json);value=committedScene;if(value!=null)writer.println(prefix+"WoHRendered "+value.json);if(audio!=null)writer.println(prefix+"WoHAudio "+audio.debugState());if(renderer!=null){writer.println(prefix+"WoHWave "+renderer.waveDebugState());writer.println(prefix+"WoHNoise "+renderer.noiseDebugState());}}
     @Override public void onConfigurationChanged(Configuration config){if(root==null){super.onConfigurationChanged(config);return;}if(!settingsOpen)discardReaderPull(true);cancelInputHold();super.onConfigurationChanged(config);refreshUiLanguage();if(handle!=0)command("language",GameLanguage.effective(this));immersive();if(root!=null)root.post(this::layoutScene);}
     private void handleBack(){if(saveSyncBusy)return;if(root==null){finish();return;}if(readerPullOpen){if(readerPullCompleting)discardReaderPull(true);else finishReaderPull(false);return;}if(inputSession.restricted()){cancelInputHold();openSettings();return;}if(slotConfirmation!=null&&slotConfirmation.isShowing()){slotConfirmation.cancel();return;}if(slotDialog!=null&&slotDialog.isShowing()){slotDialog.cancel();return;}if(slotUiOpen)return;if(historyOpen||historyLoading){closeHistory(true);return;}if(historyClosing)return;if(gallery.active()){gallery.back();return;}if(musicRoom.active()){musicRoom.back();return;}if(archive.active()){archive.back();return;}if(teatimeActive()){teatime.back();return;}if(scene!=null&&scene.movie!=null){command("movieSkip",scene.movie.optString("id"));return;}toggleMenu();}
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(root==null)return;if(!focused){if(!settingsOpen)discardReaderPull(true);haltReturn.invalidate();cancelInputHold();}else{maybeReturnToTitle();maybeShowReaderHelp();AppUpdates.focused(this);}}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(root==null)return;if(!focused){if(!settingsOpen)discardReaderPull(true);haltReturn.invalidate();cancelInputHold();}else{maybeReturnToTitle();maybeShowReaderHelp();cloudReady();AppUpdates.focused(this);}}
     @Override public void onBackPressed(){handleBack();}
-    @Override protected void onDestroy(){AppUpdates.detach(this);if(saveTransfer!=null)saveTransfer.close();if(root==null){destroyed=true;ui.removeCallbacksAndMessages(null);engine.shutdown();super.onDestroy();return;}discardReaderPull(false);destroyed=true;if(readerHelpDialog!=null)readerHelpDialog.dismiss();haltReturn.invalidate();if(choice!=null)choice.close();closeHistory(false);if(errorDialog!=null)errorDialog.dismiss();dismissSlots();ui.removeCallbacksAndMessages(null);if(audio!=null)audio.close();if(moviePlayer!=null)moviePlayer.close();if(renderer!=null)renderer.shutdown();if(archive!=null)archive.close();if(gallery!=null)gallery.close();if(musicRoom!=null)musicRoom.close();engine.execute(()->{if(handle!=0)NativeBridge.destroy(handle);handle=0;});engine.shutdown();if(slotThumbnails!=null)slotThumbnails.close();super.onDestroy();}
+    @Override protected void onDestroy(){cloudUi.close();AppUpdates.detach(this);if(saveTransfer!=null)saveTransfer.close();if(root==null){destroyed=true;ui.removeCallbacksAndMessages(null);engine.shutdown();super.onDestroy();return;}discardReaderPull(false);destroyed=true;if(readerHelpDialog!=null)readerHelpDialog.dismiss();haltReturn.invalidate();if(choice!=null)choice.close();closeHistory(false);if(errorDialog!=null)errorDialog.dismiss();dismissSlots();ui.removeCallbacksAndMessages(null);if(audio!=null)audio.close();if(moviePlayer!=null)moviePlayer.close();if(renderer!=null)renderer.shutdown();if(archive!=null)archive.close();if(gallery!=null)gallery.close();if(musicRoom!=null)musicRoom.close();engine.execute(()->{if(handle!=0)NativeBridge.destroy(handle);handle=0;});engine.shutdown();if(slotThumbnails!=null)slotThumbnails.close();super.onDestroy();}
     static String historyPlainText(String value){return value.replaceAll("<([^<>|]+)\\|[^<>]*>","$1");}
     static final class MenuGeometry {
         private int width=-1,height=-1,bar=-1,densityBits;

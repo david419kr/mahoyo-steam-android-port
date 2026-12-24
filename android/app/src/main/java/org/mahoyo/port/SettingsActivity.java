@@ -11,6 +11,8 @@ public final class SettingsActivity extends Activity {
     private SettingsPanel panel;
     private OrientationEventListener orientation;
     private SettingsRotation rotation;
+    private android.app.AlertDialog cloudOffer;
+    void confirmCloud(Runnable accepted){cloudOffer=SteamCloudUi.confirm(this,false,accepted);}
     @Override protected void attachBaseContext(android.content.Context context){super.attachBaseContext(GameLanguage.localized(context));}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);UiText.refresh(this);setTitle(UiText.key(this,"settings"));setRequestedOrientation(state==null?ActivityInfo.SCREEN_ORIENTATION_LOCKED:state.getInt("orientation",ActivityInfo.SCREEN_ORIENTATION_LOCKED));
@@ -24,7 +26,7 @@ public final class SettingsActivity extends Activity {
         if(preview!=null)panel.getViewTreeObserver().addOnDrawListener(new android.view.ViewTreeObserver.OnDrawListener(){private boolean sent;@Override public void onDraw(){if(sent)return;sent=true;panel.post(()->{panel.getViewTreeObserver().removeOnDrawListener(this);preview.send(0,null);});}});
     }
     @Override protected void onResume(){super.onResume();AppUpdates.resumeInstall(this);if(orientation.canDetectOrientation())orientation.enable();}
-    @Override protected void onDestroy(){AppUpdates.detach(this);super.onDestroy();}
+    @Override protected void onDestroy(){if(cloudOffer!=null)cloudOffer.dismiss();AppUpdates.detach(this);super.onDestroy();}
     @Override protected void onPause(){orientation.disable();super.onPause();}
     @Override public void onSaveInstanceState(Bundle state){state.putInt("tab",panel.currentTab());state.putInt("orientation",getRequestedOrientation());super.onSaveInstanceState(state);}
     @Override public void finish(){super.finish();overridePendingTransition(R.anim.settings_stay,R.anim.settings_exit_bottom);}

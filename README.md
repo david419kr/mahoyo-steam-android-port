@@ -71,6 +71,10 @@ Use **Export ZIP** and **Import ZIP** in the Save/Load header to back up manual 
 
 Saves are kept on this device. Uninstalling the app or clearing its storage removes its installed data and saves.
 
+**Steam Cloud (experimental)** is optional for Steam 1.2. Back up both devices before enabling it. The app syncs supported manual saves in the first 12 slots and shared unlocks at launch and when you save. If both copies changed, it uses free slots where possible. Deletions stay local. Scene effects and dialogue history may differ.
+
+Sign in with the account used to install the game. For automatic sync, the app stores an encrypted sign-in token on this device. Turning off Steam Cloud in Settings deletes the token. You can still play offline.
+
 This is an unofficial project, not affiliated with the game’s publisher or Valve. Game files are downloaded using your own Steam account.
 
 ## License
