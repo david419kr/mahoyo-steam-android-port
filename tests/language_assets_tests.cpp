@@ -46,6 +46,8 @@ int main(){
             auto handle=woh_create_configured(root.string().c_str(),"vanilla",pair.first.c_str());
             auto state=std::string(woh_snapshot(handle));check(state.find("\"language\":\""+pair.first+"\"")!=std::string::npos);
             check(state.find("title_titlelogo_"+mahoyo::language::suffix(pair.first)+".cbg")!=std::string::npos);
+            check(state.find("\"id\":\"continue\",\"label\":\"\",\"x\":712.5,\"y\":467")!=std::string::npos);
+            check(state.find("\"id\":\"exit\",\"label\":\"\",\"x\":712.5,\"y\":912")!=std::string::npos);
             state=woh_command(handle,"action","start");check(state.find("\"error\":\"\"")!=std::string::npos);check(state.find(pair.second)!=std::string::npos);woh_destroy(handle);
         }
         {

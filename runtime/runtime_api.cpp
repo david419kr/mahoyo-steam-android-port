@@ -1046,6 +1046,14 @@ struct Runtime final:mahoyo::vm::Host {
         for(const auto& h:preloads.pending)emit(h);
         out<<']';preloadsDirty=false;return cachedPreloads=out.str();
     }
+    // The menu atlas stores Start, Load, Continue. The PC title presents
+    // Continue first. Use the same geometry for the images and hit targets.
+    struct TitleItem { const char* action; int atlasRow; };
+    static constexpr TitleItem titleItems[] = {
+        {"continue",2},{"start",0},{"load",1},{"settings",3},{"extra",4},{"exit",5}
+    };
+    static constexpr int titleWidth=495,titleHeight=89,titleTop=467;
+    static constexpr double titleLeft=(1920-titleWidth)/2.0;
     void title() {
         inputRegion.reset();inputJumpRelease=0;
         choices.reset();
@@ -1065,8 +1073,14 @@ struct Runtime final:mahoyo::vm::Host {
         windowFade.reset();windowMode=0;pendingWindowMode.reset();
         resetHistorySession();mode="title";wait.clear();error.clear();layers.clear();cancelLayer(-1);resetEffectRegistry();paragraph.clear();paragraphSources.clear();fontCarryItalic=false;paragraphItalic=false;reveal.reset(paragraph,tick);hidden=false;resetAudio();
         layers[0]=Layer{0,0,"title_bg1.cbg","background","",0,0,1920,1080,1};
-        layers[1]=Layer{1,1,"title_titlelogo_ja.cbg","ui","",100,110,952,303,1};
-        for(int i=0;i<6;++i){Layer l{10+i,10+i,"title_menu_ja.cbg","ui","",1280.,455.+i*89.,495,89,1};l.crop={0,i*89,495,89};l.hasCrop=true;layers[l.id]=l;}
+        layers[1]=Layer{1,1,"title_titlelogo_ja.cbg","ui","",484,153,952,303,1};
+        layers[2]=Layer{2,2,"title_since.cbg","ui","",862,1014,196,17,1};
+        for(int i=0;i<6;++i){
+            Layer l{10+i,10+i,"title_menu_ja.cbg","ui","",titleLeft,double(titleTop+i*titleHeight),titleWidth,titleHeight,1};
+            l.crop={0,titleItems[i].atlasRow*titleHeight,titleWidth,titleHeight};
+            l.hasCrop=true;
+            layers[l.id]=l;
+        }
         titleMusic(previous);
         ++version;
     }
@@ -2166,7 +2180,11 @@ struct Runtime final:mahoyo::vm::Host {
         if(!rewindFailure.empty())s<<",\"historyRewindError\":"<<quote(rewindFailure);
         s<<",\"text\":[";if(!hidden&&!paragraph.empty()&&mode=="play"&&!opening.active())s<<"{\"text\":"<<quote(paragraph)<<",\"visibleCharacters\":"<<reveal.visible()<<",\"activeFrom\":"<<activeTextStart()<<",\"cursor\":"<<(wait=="input"&&!reveal.active()?"true":"false")<<",\"pageCursor\":"<<(pageCursor?"true":"false")<<",\"alpha\":"<<windowFade.currentFixed16()/65536.<<",\"x\":300,\"y\":120,\"w\":1320,\"h\":840,\"fontSize\":52,\"color\":\"#ffffff\"}";
         s<<"],\"actions\":[";
-        if(mode=="title"){const char* ids[]={"start","load","continue","settings","extra","exit"};for(int i=0;i<6;++i){if(i)s<<',';s<<"{\"id\":"<<quote(ids[i])<<",\"label\":\"\",\"x\":1280,\"y\":"<<455+i*89<<",\"w\":495,\"h\":89}";}}
+        if(mode=="title")for(int i=0;i<6;++i){
+            if(i)s<<',';
+            s<<"{\"id\":"<<quote(titleItems[i].action)<<",\"label\":\"\",\"x\":"<<titleLeft
+             <<",\"y\":"<<titleTop+i*titleHeight<<",\"w\":"<<titleWidth<<",\"h\":"<<titleHeight<<'}';
+        }
         s<<"],\"audio\":[";std::map<std::string,Audio> currentAudio;for(const auto& a:audio)currentAudio.insert_or_assign(a.channel,a);bool first=true;for(const auto& pair:currentAudio){const auto& a=pair.second;if(!first)s<<',';first=false;s<<"{\"id\":"<<a.id<<",\"name\":"<<quote(a.name)<<",\"path\":"<<quote(a.name)<<",\"channel\":"<<quote(a.channel)<<",\"loop\":"<<(a.loop?"true":"false")<<",\"volume\":"<<a.volume<<",\"pan\":"<<a.pan;
             if(a.channel=="bgm"&&a.oldFadeOutMs)s<<",\"oldFadeOutMs\":"<<a.oldFadeOutMs;
             if(a.loop){
