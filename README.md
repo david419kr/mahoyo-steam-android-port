@@ -74,7 +74,9 @@ With Steam version 1.2, you can save on Android and continue on PC, or vice vers
 1. Choose **Enable sync** at launch or turn on **Settings → Game → Steam Cloud**. Sign in with the Steam account you used to install the game.
 2. The app syncs automatically at launch and when you save. To sync manually, tap **Sync saves** on the title, Save or Load screen.
 
-Sync covers supported dialogue checkpoints in manual slots 1–12 and shared unlocks. If both devices changed the same slot, the app keeps both saves when a free slot is available. Deletions stay local. Scene effects and dialogue history may differ between devices.
+Manual saves are arranged in six pages of 20. Use the page numbers or arrows at the bottom to switch pages. Existing slot numbers are preserved.
+
+Sync covers supported dialogue checkpoints in manual slots 1–120 and shared unlocks. If both devices changed the same slot, the app keeps both saves when a free slot is available. Deletions stay local. Scene effects and dialogue history may differ between devices.
 
 You can still play offline. For automatic sync, the app stores an encrypted Steam sign-in token on this device. Turning off Steam Cloud deletes the token.
 

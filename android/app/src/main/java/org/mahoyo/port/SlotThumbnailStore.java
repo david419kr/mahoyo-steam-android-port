@@ -8,11 +8,11 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /** Thumbnails never change a WHS file. All directory/read/decode/compress I/O is off UI. */
 final class SlotThumbnailStore {
-    static final int COUNT=12;
+    static final int COUNT=ManualSlots.COUNT;
     final File saves,sidecars;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -24,7 +24,32 @@ final class SlotThumbnailStore {
     }
     File saveFile(int slot){if(slot<1||slot>COUNT)throw new IllegalArgumentException("Invalid slot");return new File(saves,"slot"+slot+".whs");}
     void transfer(Runnable work){io.execute(work);} // Serialize backups with pending thumbnail writes.
-    void list(Consumer<List<Entry>> completion){io.execute(()->{ArrayList<Entry> entries=new ArrayList<>();for(int slot=1;slot<=COUNT;slot++){File file=saveFile(slot);SlotSaveMetadata metadata=null;Bitmap thumb=null;boolean exists=file.isFile();if(exists)try{metadata=SlotSaveMetadata.read(file);thumb=readThumbnail(slot,metadata);}catch(IOException|JSONException|RuntimeException error){android.util.Log.w("WoH.Slots","Slot metadata "+slot,error);}entries.add(new Entry(slot,exists,metadata==null?file.lastModified():metadata.modified,metadata==null?file.length():metadata.size,metadata==null?"":metadata.text,thumb,metadata==null?"":metadata.sha256));}ui.post(()->completion.accept(entries));});}
+    void list(int page,BiConsumer<List<Entry>,Integer> completion) {
+        if(page<0||page>=ManualSlots.PAGES)throw new IllegalArgumentException("Invalid save page");
+        io.execute(()->{
+            ArrayList<Entry> entries=new ArrayList<>(ManualSlots.PER_PAGE);
+            int used=0;
+            for(int slot=1;slot<=COUNT;slot++){
+                File file=saveFile(slot);
+                boolean exists=file.isFile();
+                if(exists)used++;
+                if(ManualSlots.pageOf(slot)!=page)continue;
+                SlotSaveMetadata metadata=null;
+                Bitmap thumb=null;
+                if(exists)try{
+                    metadata=SlotSaveMetadata.read(file);
+                    thumb=readThumbnail(slot,metadata);
+                }catch(IOException|JSONException|RuntimeException error){
+                    android.util.Log.w("WoH.Slots","Slot metadata "+slot,error);
+                }
+                entries.add(new Entry(slot,exists,metadata==null?file.lastModified():metadata.modified,
+                        metadata==null?file.length():metadata.size,metadata==null?"":metadata.text,
+                        thumb,metadata==null?"":metadata.sha256));
+            }
+            final int count=used;
+            ui.post(()->completion.accept(entries,count));
+        });
+    }
     /** Run on the serialized engine executor immediately after notice=Saved.
      * Bind before any later save command, then recheck the binding on the I/O worker.
      * Ownership of image transfers here even if binding or submission fails. */
