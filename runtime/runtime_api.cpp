@@ -210,6 +210,7 @@ double nativeAngle(double hundredths) {
     return signedValue*180./32768;
 }
 struct Runtime final:mahoyo::vm::Host {
+    static constexpr int ManualSlotCount=120;
     std::filesystem::path root;
     bool isolatedReplay=false;
     uint64_t historyRowsAppended=0,runtimeEpoch=historyToken();
@@ -361,7 +362,7 @@ struct Runtime final:mahoyo::vm::Host {
             nativeImageResources=readNativeImageResources(root/"meta"/"native-image-resources.tsv");
             effectClips=mahoyo::effects::load(root/"meta"/"effects.tsv");mahoyo::effects::loadWindows(effectClips,root/"meta"/"effects-window.tsv");mahoyo::effects::loadProperties(effectClips,root/"meta"/"effects-properties.tsv");
             std::filesystem::file_time_type latest=std::filesystem::file_time_type::min();
-            for(int slot=1;slot<=12;++slot){std::error_code ec;auto stamp=std::filesystem::last_write_time(savePath(slot),ec);if(!ec&&stamp>latest){latest=stamp;activeSlot=slot;}}
+            for(int slot=1;slot<=ManualSlotCount;++slot){std::error_code ec;auto stamp=std::filesystem::last_write_time(savePath(slot),ec);if(!ec&&stamp>latest){latest=stamp;activeSlot=slot;}}
             //The title has no native game VM. An empty temporary machine here
             //would overwrite existing common progress (or mask legacy globals
             //on the first slot import) when title() flushes the old session.
@@ -1320,7 +1321,7 @@ struct Runtime final:mahoyo::vm::Host {
         refreshActiveSaveSlot(saveTransferHadActiveSlot);
     }
     void refreshActiveSaveSlot(bool preserve){
-        if(!preserve||!std::filesystem::exists(savePath(activeSlot))){std::filesystem::file_time_type latest=std::filesystem::file_time_type::min();for(int slot=1;slot<=12;slot++){std::error_code ec;auto stamp=std::filesystem::last_write_time(savePath(slot),ec);if(!ec&&stamp>latest){latest=stamp;activeSlot=slot;}}}
+        if(!preserve||!std::filesystem::exists(savePath(activeSlot))){std::filesystem::file_time_type latest=std::filesystem::file_time_type::min();for(int slot=1;slot<=ManualSlotCount;slot++){std::error_code ec;auto stamp=std::filesystem::last_write_time(savePath(slot),ec);if(!ec&&stamp>latest){latest=stamp;activeSlot=slot;}}}
         saveTransferHadActiveSlot=std::filesystem::exists(savePath(activeSlot));
     }
     void unlockTrophy(int selector,Machine& vm){
@@ -1399,12 +1400,12 @@ struct Runtime final:mahoyo::vm::Host {
     }
     void saveGame(int slot) {
         if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
-        if(slot<1||slot>12)throw mahoyo::save::Error("Invalid save slot");
+        if(slot<1||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
         auto document=saveDocument();
         std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);activeSlot=slot;notice="Saved";
     }
     void loadGame(int slot) {
-        if(slot<1||slot>12)throw mahoyo::save::Error("Invalid save slot");
+        if(slot<1||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
         std::error_code missing;
         if(!std::filesystem::exists(savePath(slot),missing)&&!missing){notice="No saved game was found.";return;}
         const auto document=mahoyo::save::read(savePath(slot));auto candidate=std::make_unique<Machine>(*this);candidate->loadState(document.vm);

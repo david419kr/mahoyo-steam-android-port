@@ -27,6 +27,14 @@ class SteamCloudTransportTest {
     private fun read(raw: CCloud_GetAppFileChangelist_Response.Builder) =
         SteamCloudTransport.snapshot(AppFileChangeList(raw), 1L)
 
+    @Test fun onlyManualSlotsThrough119AreSynced() {
+        val last = "WitchOnTheHolyNight119.sud"
+        val other = "WitchOnTheHolyNight120.sud"
+        val files = read(listing().addFiles(file(last).setPathPrefixIndex(0)).addFiles(file(other).setPathPrefixIndex(0))).files
+        assertTrue(last in files)
+        assertFalse(other in files)
+    }
+
     @Test fun resolvesOnlySteamGameSavesAndRetainsWirePaths() {
         val raw = listing()
             .addFiles(file("%GameInstall%UserData/slot1.whs"))

@@ -160,6 +160,8 @@ class SteamCloudTransport(
                 check(path == "Witch.gdb" || (slot.matches(name) && path == "UserData/$name")) {
                     "Unrecognized Steam save path"
                 }
+                // PC suffixes 120 and above are outside the manual save pages.
+                if (name != "Witch.gdb" && name.removeSuffix(".sud").takeLast(3).toInt() >= ManualSlots.COUNT) continue
                 check(file.rawFileSize in 1..MAX_SAVE && file.shaFile.size == 20) { "Invalid Cloud save metadata" }
                 val entry = Entry(hex(file.shaFile), file.rawFileSize, file.timestamp.time / 1000, full)
                 check(files.put(name, entry) == null) { "Ambiguous Steam Cloud filename" }

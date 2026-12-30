@@ -9,7 +9,8 @@ import org.json.*;
 
 /** Bounded, staged save backups. All public methods run on a storage worker. */
 final class SaveArchive {
-    static final int COUNT=12;
+    static final int COUNT=ManualSlots.COUNT;
+    private static final int MAX_ENTRIES=COUNT*2+SaveCommon.NAMES.size();
     static final String MANIFEST="mahoyo-saves.json";
     static final long MAX_TOTAL=800L*1024*1024,MAX_SAVE=64L*1024*1024;
     static final class Archive implements AutoCloseable {
@@ -46,10 +47,10 @@ final class SaveArchive {
     }
     static Archive read(InputStream input,File workspace,boolean allowEmpty)throws Exception {
         Archive result=new Archive(workspace);Set<String> seen=new HashSet<>();byte[] manifest=null;long total=0;int count=0;
-        try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(input))){ZipEntry entry;byte[] buffer=new byte[65536];while((entry=zip.getNextEntry())!=null){if(++count>64)throw new IOException("Too many archive entries");String name=entry.getName();
+        try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(input))){ZipEntry entry;byte[] buffer=new byte[65536];while((entry=zip.getNextEntry())!=null){if(++count>MAX_ENTRIES+3)throw new IOException("Too many archive entries");String name=entry.getName();
                 if(name.indexOf('\\')>=0||name.startsWith("/")||name.contains("..")||!seen.add(name))throw new IOException("Unsafe or duplicate backup entry");
                 if(entry.isDirectory()){if(!name.equals("saves/")&&!name.equals("thumbnails/"))throw new IOException("Unknown backup directory");zip.closeEntry();continue;}
-                long limit=name.equals(MANIFEST)?32768:limit(name);if(limit<0||entry.getSize()>limit)throw new IOException("Unknown or oversized backup entry");File staged=new File(result.root,Integer.toString(count));long size;
+                long limit=name.equals(MANIFEST)?65536:limit(name);if(limit<0||entry.getSize()>limit)throw new IOException("Unknown or oversized backup entry");File staged=new File(result.root,Integer.toString(count));long size;
                 try(OutputStream output=new FileOutputStream(staged)){size=copy(zip,output,Math.min(limit,MAX_TOTAL-total),buffer);}total+=size;zip.closeEntry();
                 if(name.equals(MANIFEST))manifest=small(staged);else{result.files.put(name,staged);result.times.put(name,Math.max(0,entry.getTime()));}
             }
@@ -112,7 +113,7 @@ final class SaveArchive {
         }catch(Exception error){try{if(new File(journal,"transaction.json").isFile())recover(plan.saves,plan.thumbs,journal);else cleanupPrepared(plan.saves,plan.thumbs,operations);}catch(Exception rollback){error.addSuppressed(rollback);}throw error;}
     }
     static void recover(File saves,File thumbs,File journal)throws Exception {
-        File file=new File(journal,"transaction.json");if(!file.isFile())return;JSONObject record=new JSONObject(new String(small(file),java.nio.charset.StandardCharsets.UTF_8));if(record.optInt("schema")!=1)throw new IOException("Invalid save transaction");JSONArray rows=record.getJSONArray("operations");if(rows.length()>27)throw new IOException("Invalid transaction size");
+        File file=new File(journal,"transaction.json");if(!file.isFile())return;JSONObject record=new JSONObject(new String(small(file),java.nio.charset.StandardCharsets.UTF_8));if(record.optInt("schema")!=1)throw new IOException("Invalid save transaction");JSONArray rows=record.getJSONArray("operations");if(rows.length()>MAX_ENTRIES)throw new IOException("Invalid transaction size");
         for(int i=rows.length()-1;i>=0;i--){JSONObject row=rows.getJSONObject(i);File target=target(saves,thumbs,row),backup=sibling(target,row.getString("id"),"old"),staged=sibling(target,row.getString("id"),"new");
             if(!record.getBoolean("committed")){if(backup.isFile())move(backup,target);else if(!row.getBoolean("old"))Files.deleteIfExists(target.toPath());}
             Files.deleteIfExists(backup.toPath());Files.deleteIfExists(staged.toPath());}
@@ -123,7 +124,7 @@ final class SaveArchive {
     private static File sibling(File file,String id,String suffix){return new File(file.getParentFile(),"."+file.getName()+"-"+id+"."+suffix);}
     private static void writeJournal(File folder,JSONObject record)throws IOException {File temp=new File(folder,"transaction.tmp");try(FileOutputStream out=new FileOutputStream(temp)){out.write(record.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.getFD().sync();}move(temp,new File(folder,"transaction.json"));}
     private static void move(File source,File target)throws IOException {try{Files.move(source.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException unsupported){Files.move(source.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);}}
-    static long limit(String name){if(name.matches("saves/slot(?:[1-9]|1[0-2])\\.whs"))return MAX_SAVE;if(name.matches("thumbnails/slot(?:[1-9]|1[0-2])\\.thumb"))return 1024*1024+4108;if(name.startsWith("saves/")&&SaveCommon.NAMES.contains(name.substring(6)))return 1024*1024+48;return -1;}
+    static long limit(String name){if(name.matches("saves/slot(?:[1-9]|[1-9][0-9]|1[01][0-9]|120)\\.whs"))return MAX_SAVE;if(name.matches("thumbnails/slot(?:[1-9]|[1-9][0-9]|1[01][0-9]|120)\\.thumb"))return 1024*1024+4108;if(name.startsWith("saves/")&&SaveCommon.NAMES.contains(name.substring(6)))return 1024*1024+48;return -1;}
     static int number(String name){return Integer.parseInt(name.substring(name.lastIndexOf("slot")+4,name.lastIndexOf('.')));}
     private static void validSlot(int slot){if(slot<1||slot>COUNT)throw new IllegalArgumentException("Invalid slot");}
     static String hash(File file)throws IOException {try{MessageDigest digest=MessageDigest.getInstance("SHA-256");try(InputStream in=new DigestInputStream(new BufferedInputStream(new FileInputStream(file)),digest)){byte[] buffer=new byte[65536];while(in.read(buffer)!=-1){}}return SlotSaveMetadata.hex(digest.digest());}catch(NoSuchAlgorithmException error){throw new IOException(error);}}

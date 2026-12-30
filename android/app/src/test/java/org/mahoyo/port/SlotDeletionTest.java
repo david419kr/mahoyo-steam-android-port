@@ -24,7 +24,7 @@ public class SlotDeletionTest {
     }
     @Test public void rejectsInvalidMissingOrChangedSelections()throws Exception {
         File saves=directory("saves"),thumbs=directory("thumbs"),selected=write(saves,"slot2.whs",SaveArchiveTest.save(22));long stamp=selected.lastModified(),size=selected.length();String hash=SaveArchive.hash(selected);
-        for(int slot:new int[]{-1,0,13,Integer.MAX_VALUE})try{SaveArchive.deletion(saves,thumbs,slot,stamp,size,hash);fail();}catch(IllegalArgumentException expected){}
+        for(int slot:new int[]{-1,0,121,Integer.MAX_VALUE})try{SaveArchive.deletion(saves,thumbs,slot,stamp,size,hash);fail();}catch(IllegalArgumentException expected){}
         try{SaveArchive.deletion(saves,thumbs,1,stamp,size,hash);fail();}catch(IOException expected){}
         write(saves,"slot2.whs",SaveArchiveTest.save(23));assertTrue(selected.setLastModified(stamp));try{SaveArchive.deletion(saves,thumbs,2,stamp,size,hash);fail();}catch(IOException expected){}assertArrayEquals(SaveArchiveTest.save(23),Files.readAllBytes(selected.toPath()));
     }

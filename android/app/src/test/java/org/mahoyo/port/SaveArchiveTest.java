@@ -19,8 +19,8 @@ public class SaveArchiveTest {
     private SaveArchive.Archive input(byte[] bytes)throws Exception {return SaveArchive.read(new ByteArrayInputStream(bytes),directory("work"));}
     @Test public void allocationReservesDesiredFreeSlotsAndWrapsAround(){
         TreeMap<Integer,Integer> plan=SaveArchive.allocate(new HashSet<>(Arrays.asList(1,2)),Collections.singleton(1));assertEquals(Integer.valueOf(3),plan.get(1));assertEquals(Integer.valueOf(2),plan.get(2));
-        assertEquals(Integer.valueOf(1),SaveArchive.allocate(Collections.singleton(12),Collections.singleton(12)).get(12));
-        Random random=new Random(527);for(int n=0;n<3000;n++){Set<Integer> incoming=new HashSet<>(),occupied=new HashSet<>();for(int i=1;i<=12;i++){if(random.nextBoolean())incoming.add(i);if(random.nextBoolean())occupied.add(i);}Map<Integer,Integer> mapped=SaveArchive.allocate(incoming,occupied);assertEquals(incoming.size(),mapped.size());assertEquals(mapped.size(),new HashSet<>(mapped.values()).size());assertEquals(Math.max(0,incoming.size()-(12-occupied.size())),mapped.values().stream().filter(occupied::contains).count());for(int source:incoming)if(!occupied.contains(source))assertEquals(Integer.valueOf(source),mapped.get(source));}
+        assertEquals(Integer.valueOf(1),SaveArchive.allocate(Collections.singleton(120),Collections.singleton(120)).get(120));
+        Random random=new Random(527);for(int n=0;n<3000;n++){Set<Integer> incoming=new HashSet<>(),occupied=new HashSet<>();for(int i=1;i<=SaveArchive.COUNT;i++){if(random.nextBoolean())incoming.add(i);if(random.nextBoolean())occupied.add(i);}Map<Integer,Integer> mapped=SaveArchive.allocate(incoming,occupied);assertEquals(incoming.size(),mapped.size());assertEquals(mapped.size(),new HashSet<>(mapped.values()).size());assertEquals(Math.max(0,incoming.size()-(SaveArchive.COUNT-occupied.size())),mapped.values().stream().filter(occupied::contains).count());for(int source:incoming)if(!occupied.contains(source))assertEquals(Integer.valueOf(source),mapped.get(source));}
     }
     @Test public void roundTripRemapsSlotsAndMergesCommonDataWithoutChangingExistingSlots()throws Exception {
         File source=directory("source"),target=directory("target"),thumbs=directory("thumbs"),journal=directory("journal");byte[] existing=save(71),incoming=save(22);put(source,"slot1.whs",incoming);put(target,"slot1.whs",existing);
@@ -28,8 +28,19 @@ public class SaveArchiveTest {
         try(SaveArchive.Archive snapshot=SaveArchive.snapshot(source,directory("source-thumbs"),directory("snapshot"));SaveArchive.Archive archive=input(zip(snapshot))){SaveArchive.Plan plan=SaveArchive.plan(archive,target,thumbs);assertTrue(plan.overwrites.isEmpty());assertEquals(Integer.valueOf(2),plan.slots.get(1));SaveArchive.apply(plan,journal,false,()->{});}
         assertArrayEquals(existing,Files.readAllBytes(new File(target,"slot1.whs").toPath()));assertArrayEquals(incoming,Files.readAllBytes(new File(target,"slot2.whs").toPath()));assertEquals("WOHTROPHY1 2\n1\n2\n",new String(SaveCommon.payload(Files.readAllBytes(new File(target,"trophies.whp").toPath())),java.nio.charset.StandardCharsets.UTF_8));assertFalse(new File(journal,"transaction.json").exists());
     }
+    @Test public void fullManualBackupCrossesTheOldEntryLimit()throws Exception {
+        File source=directory("source");
+        for(int i=1;i<=120;i++)put(source,"slot"+i+".whs",save(i));
+        try(SaveArchive.Archive snapshot=SaveArchive.snapshot(source,directory("thumbs"),directory("work"));
+            SaveArchive.Archive archive=input(zip(snapshot))){
+            assertEquals(120,archive.slots().size());
+            assertArrayEquals(save(120),Files.readAllBytes(archive.files.get("saves/slot120.whs").toPath()));
+        }
+        assertTrue(SaveArchive.limit("thumbnails/slot120.thumb")>0);
+        assertTrue(SaveArchive.limit("thumbnails/slot121.thumb")<0);
+    }
     @Test public void fullSlotsRequireExplicitOverwriteApproval()throws Exception {
-        File source=directory("source"),target=directory("target"),thumbs=directory("thumbs");put(source,"slot3.whs",save(99));for(int i=1;i<=12;i++)put(target,"slot"+i+".whs",save(i));
+        File source=directory("source"),target=directory("target"),thumbs=directory("thumbs");put(source,"slot3.whs",save(99));for(int i=1;i<=SaveArchive.COUNT;i++)put(target,"slot"+i+".whs",save(i));
         try(SaveArchive.Archive archive=SaveArchive.snapshot(source,directory("source-thumbs"),directory("work"))){SaveArchive.Plan plan=SaveArchive.plan(archive,target,thumbs);assertEquals(Collections.singletonList(3),plan.overwrites);try{SaveArchive.apply(plan,directory("journal"),false,()->{});fail();}catch(IOException expected){}assertArrayEquals(save(3),Files.readAllBytes(new File(target,"slot3.whs").toPath()));SaveArchive.apply(plan,directory("journal"),true,()->{});assertArrayEquals(save(99),Files.readAllBytes(new File(target,"slot3.whs").toPath()));}
     }
     @Test public void failedApplyRollsBackBothReplacedAndNewFiles()throws Exception {
@@ -60,7 +71,7 @@ public class SaveArchiveTest {
         assertArrayEquals(sidecar.toByteArray(),Files.readAllBytes(new File(thumbs,"slot2.thumb").toPath()));assertEquals(meta.modified,new File(target,"slot2.whs").lastModified());assertEquals(meta.sha256,SlotSaveMetadata.read(new File(target,"slot2.whs")).sha256);
     }
     @Test public void rejectsTraversalUnknownEntriesAndBadChecksumsWithoutTouchingSaves()throws Exception {
-        for(String entry:new String[]{"../slot1.whs","/saves/slot1.whs","saves\\slot1.whs","saves/slot13.whs","secrets.txt"}){ByteArrayOutputStream buffer=new ByteArrayOutputStream();try(ZipOutputStream out=new ZipOutputStream(buffer)){out.putNextEntry(new ZipEntry(entry));out.write(save(1));out.closeEntry();}try(SaveArchive.Archive ignored=input(buffer.toByteArray())){fail(entry);}catch(IOException expected){}}
+        for(String entry:new String[]{"../slot1.whs","/saves/slot1.whs","saves\\slot1.whs","saves/slot121.whs","secrets.txt"}){ByteArrayOutputStream buffer=new ByteArrayOutputStream();try(ZipOutputStream out=new ZipOutputStream(buffer)){out.putNextEntry(new ZipEntry(entry));out.write(save(1));out.closeEntry();}try(SaveArchive.Archive ignored=input(buffer.toByteArray())){fail(entry);}catch(IOException expected){}}
         File source=directory("source");put(source,"slot1.whs",save(1));try(SaveArchive.Archive archive=SaveArchive.snapshot(source,directory("thumbs"),directory("work"))){byte[] good=zip(archive);ByteArrayOutputStream bad=new ByteArrayOutputStream();try(ZipInputStream in=new ZipInputStream(new ByteArrayInputStream(good));ZipOutputStream out=new ZipOutputStream(bad)){ZipEntry entry;while((entry=in.getNextEntry())!=null){out.putNextEntry(new ZipEntry(entry.getName()));byte[] bytes=in.readAllBytes();if(entry.getName().endsWith(".whs"))bytes[bytes.length-1]^=1;out.write(bytes);out.closeEntry();}}try(SaveArchive.Archive ignored=input(bad.toByteArray())){fail();}catch(IOException expected){}}
     }
 }

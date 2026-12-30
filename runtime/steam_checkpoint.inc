@@ -72,7 +72,7 @@
         std::string extra;
         if(command=="steamInspect"){
             int slot;
-            if(!(request>>slot)||request>>extra||slot<1||slot>12)throw Error("Invalid Steam export slot");
+            if(!(request>>slot)||request>>extra||slot<1||slot>ManualSlotCount)throw Error("Invalid Steam export slot");
             auto doc=mahoyo::save::read(savePath(slot));
             Machine vm(*this);vm.loadState(doc.vm);
             steamSection(vm.moduleName());
