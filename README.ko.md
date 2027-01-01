@@ -10,7 +10,9 @@ Android 휴대폰·태블릿·폴더블폰과 iPhone·iPad에서 Steam판 마법
 
 이 저장소와 APK·IPA에는 원본 게임의 이미지·음성·영상·대사 데이터가 일절 포함되어 있지 않습니다. 게임 데이터는 정식으로 게임을 구매한 사용자의 Steam 계정을 통해 직접 다운로드합니다.
 
-**[최신 APK 다운로드](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · [APK·IPA 빌드 방법](BUILDING.md)
+**[최신 APK 다운로드](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · **[최신 IPA 다운로드](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/Mahoyo.ipa)**
+
+[APK·IPA 빌드 방법](BUILDING.md)
 
 ## 준비물
 
@@ -51,7 +53,7 @@ QR은 자동으로 갱신됩니다. 공유 버튼 옆의 **?**에서도 안내�
 
 ### iOS / iPadOS
 
-[빌드 안내](BUILDING.md#ios-and-ipados)에 따라 만든 IPA는 미서명 상태입니다. 기기에 맞게 서명한 뒤 설치하세요.
+위 링크에서 IPA를 내려받거나 [직접 빌드](BUILDING.md#ios-and-ipados)하세요. IPA는 미서명 상태이므로 기기에 맞게 서명한 뒤 설치하세요.
 
 1. 다른 기기의 Steam Guard로 로그인 QR을 스캔하거나 계정 이름과 비밀번호로 로그인합니다.
 2. **동기화 켜기**를 선택하면 소유권 확인 후 Steam 클라우드용 토큰을 기기 키체인에 저장합니다. 설치에만 로그인하려면 **나중에**를 선택하세요.

@@ -10,7 +10,9 @@ Android のスマートフォン・タブレット・折りたたみ端末と、
 
 このリポジトリおよびAPK・IPAには、原作ゲームの画像・音声・映像・台詞データは一切含まれていません。ゲームデータは、ゲームを正規に購入したユーザーのSteamアカウントを通じて直接ダウンロードします。
 
-**[最新APKをダウンロード](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · [APK・IPA のビルド方法](BUILDING.md)
+**[最新APKをダウンロード](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · **[最新IPAをダウンロード](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/Mahoyo.ipa)**
+
+[APK・IPA のビルド方法](BUILDING.md)
 
 ## 必要なもの
 
@@ -51,7 +53,7 @@ QRは自動更新されます。共有ボタンの横にある**?**でも手順�
 
 ### iOS / iPadOS
 
-[ビルド手順](BUILDING.md#ios-and-ipados)で作成した IPA は未署名です。端末に合わせて署名してからインストールしてください。
+上のリンクから IPA をダウンロードするか、[ソースからビルド](BUILDING.md#ios-and-ipados)してください。IPA は未署名です。端末に合わせて署名してからインストールしてください。
 
 1. 別の端末の Steam ガードでログイン QR を読み取るか、アカウント名とパスワードでログインします。
 2. **同期を有効にする**を選ぶと、所有権の確認後に Steam クラウド用のトークンがキーチェーンに保存されます。インストールだけの場合は**あとで**を選びます。

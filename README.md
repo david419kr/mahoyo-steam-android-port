@@ -10,7 +10,9 @@ Play your Steam copy on Android phones, tablets and foldables, or on iPhone and 
 
 The repository, APK and IPA contain no playable game data, dialogue, audio, video or original executables. Game data is downloaded directly through the Steam account of a user who has legitimately purchased the game.
 
-**[Download the latest APK](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · [Build the APK or IPA](BUILDING.md)
+**[Download the latest APK](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)** · **[Download the latest IPA](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/Mahoyo.ipa)**
+
+[Build the APK or IPA](BUILDING.md)
 
 ## What you need
 
@@ -51,7 +53,7 @@ The QR refreshes automatically. The **?** button next to QR sharing explains the
 
 ### iOS / iPadOS
 
-Build the [unsigned IPA](BUILDING.md#ios-and-ipados) and sign it for your device before installing it.
+Download the unsigned IPA above or [build it from source](BUILDING.md#ios-and-ipados). Sign it for your device before installing it.
 
 1. Scan the login QR with Steam Guard on another device, or use your account name and password.
 2. Choose **Enable sync** to save a Steam Cloud token in Keychain after ownership verification, or **Not now** to sign in just for installation.
