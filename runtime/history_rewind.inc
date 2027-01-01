@@ -92,15 +92,34 @@
         const size_t targetEnd=size_t(start+count);
         if(!historyGroupStart(size_t(start))||(targetEnd<history.size()&&!historyGroupStart(targetEnd))||historySources.size()!=history.size())throw mahoyo::vm::Error("rewind-invalid-group");
         for(size_t i=size_t(start);i<targetEnd;++i)if(!historyMeta.rows[i].known)throw mahoyo::vm::Error("rewind-legacy-metadata-missing");
-        const auto vars=machine->sharedVariables();const auto flags=machine->sharedFlags();
         const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(45);
+        // Steam imports start at the script entry, while local games may have
+        // reached it through the story or Archive dispatcher. Neither origin
+        // is trusted without matching the full execution point and history.
+        if(loadedOrigin && loadedOrigin->module!="1_0.chs"){
+            try {
+                steamSection(loadedOrigin->module);
+                return replayHistoryFrom(targetEnd,until,&*loadedOrigin);
+            } catch(const mahoyo::save::Error&) {
+                // Not a Steam checkpoint module.
+            } catch(const mahoyo::vm::Error&) {
+                // Retry the normal dispatcher within the same time budget.
+            }
+        }
+        return replayHistoryFrom(targetEnd,until,nullptr);
+    }
+    std::unique_ptr<Runtime> replayHistoryFrom(size_t targetEnd,std::chrono::steady_clock::time_point until,const HistoryOrigin* origin) {
+        const auto vars=machine->sharedVariables();const auto flags=machine->sharedFlags();
         const uint64_t instructionLimit=std::min<uint64_t>(100000000,std::max<uint64_t>(1000000,machine->instructionsExecuted()*2+200000));
         auto create=[&](){
             auto path=root.u8string();auto next=std::make_unique<Runtime>(path.c_str(),languageAssets.edition().c_str(),languageAssets.current().c_str(),true);
             if(!next->error.empty())throw mahoyo::vm::Error("replay-metadata-unavailable");
             next->sharedState=sharedState;next->sharedState.variables=vars;next->sharedState.flags=flags;next->sharedLoaded=true;next->sharedWritePending=false;
             next->command("textSpeed","0");
-            if(archiveReplay){next->openArchive(archiveReplay,archiveCheckpoint);next->startArchive(archiveReplay);}else next->play();
+            if(origin){
+                next->startCheckpointModule(origin->module,origin->archiveMode,origin->entry,origin->returnMode,origin->checkpoint);
+                next->loadedOrigin=*origin;
+            }else if(archiveReplay){next->openArchive(archiveReplay,archiveCheckpoint);next->startArchive(archiveReplay);}else next->play();
             return next;
         };
         uint64_t absoluteEnd=0;
@@ -113,6 +132,8 @@
                     if(next->historyRowsAppended>=history.size()&&machine->sameExecutionPoint(*next->machine)&&historySuffixMatches(*next,history.size())){
                         absoluteEnd=next->historyRowsAppended-history.size()+targetEnd;found=true;break;
                     }
+                    if(origin&&next->machine->instructionsExecuted()>=machine->instructionsExecuted())
+                        throw mahoyo::vm::Error("replay-module-mismatch");
                 }else if(next->historyRowsAppended==absoluteEnd&&next->wait!="transitionReady"&&!next->inputRegion.readyPending()&&historySuffixMatches(*next,targetEnd)){
                     if(next->wait!="input")throw mahoyo::vm::Error("replay-target-not-input");
                     if(!next->rewindReady()){

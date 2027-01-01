@@ -18,6 +18,7 @@ def stageRuntimeProfile = tasks.register('stageRuntimeProfile', Sync) {
 }
 
 def projectRoot = rootProject.projectDir.parentFile
+def appVersion = new groovy.json.JsonSlurper().parse(new File(projectRoot, 'version.json'))
 def licenseAssets = layout.buildDirectory.dir('generated/licenseAssets')
 def stageLicenseAssets = tasks.register('stageLicenseAssets', Sync) {
     inputs.files(providers.provider { configurations.getByName('releaseRuntimeClasspath') })
@@ -57,8 +58,8 @@ android {
         minSdk 28
         targetSdk 35
         testInstrumentationRunner 'org.mahoyo.port.SourceProbe'
-        versionCode 117
-        versionName '0.7.1'
+        versionCode appVersion.build
+        versionName appVersion.version
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild { cmake { cppFlags '-std=c++17' } }
     }
@@ -84,6 +85,7 @@ android {
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
     kotlinOptions { jvmTarget = "17" }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.res.srcDir(new File(projectRoot, 'data/res'))
     sourceSets.main.assets.srcDir(uiAssetsDirectory)
     sourceSets.main.assets.srcDir(stagedProfile)
     sourceSets.main.assets.srcDir(licenseAssets)

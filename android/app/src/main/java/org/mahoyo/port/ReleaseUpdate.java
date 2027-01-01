@@ -1,20 +1,41 @@
 package org.mahoyo.port;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.regex.*;
 import org.json.*;
 
 /** Strict public-release metadata and semantic version ordering. */
 final class ReleaseUpdate {
-    static final String REPOSITORY="david419kr/mahoyo-steam-android-port",API="https://api.github.com/repos/"+REPOSITORY+"/releases/latest";
+    // GitHub supplies the current owner/name in the release returned by this stable ID.
+    static final String API="https://api.github.com/repositories/1428005540/releases/latest";
+    private static final Pattern RELEASE_PAGE=Pattern.compile(
+        "(https://github\\.com/[A-Za-z0-9-]+/(?!\\.{1,2}/)[A-Za-z0-9_.-]+)/releases/tag/([^/]+)");
     final String tag,version,url,page,digest;final long size;
     private ReleaseUpdate(String tag,String version,String url,String page,String digest,long size){this.tag=tag;this.version=version;this.url=url;this.page=page;this.digest=digest;this.size=size;}
     static ReleaseUpdate parse(String json)throws IOException {
-        try{JSONObject root=new JSONObject(json);if(root.optBoolean("draft")||root.optBoolean("prerelease"))throw new IOException("Not a stable release");String tag=root.getString("tag_name");Version release=Version.parse(tag);if(!release.suffix.isEmpty())throw new IOException("Prerelease tag");JSONArray assets=root.getJSONArray("assets");ReleaseUpdate found=null;
-            for(int i=0;i<assets.length();i++){JSONObject asset=assets.getJSONObject(i);if(!asset.optString("name").equals("mahoyo-unofficial.apk"))continue;if(found!=null)throw new IOException("Duplicate APK asset");String url=asset.getString("browser_download_url");URI uri=URI.create(url);String expected="https://github.com/"+REPOSITORY+"/releases/download/"+tag+"/mahoyo-unofficial.apk";
-                if(!url.equals(expected)||!"https".equals(uri.getScheme())||uri.getRawUserInfo()!=null)throw new IOException("Unexpected release download URL");long size=asset.getLong("size");if(size<1||size>256L*1024*1024)throw new IOException("Invalid APK size");String digest=asset.optString("digest","");if(!digest.isEmpty()&&!digest.matches("sha256:[0-9a-f]{64}"))throw new IOException("Invalid APK digest");
-                found=new ReleaseUpdate(tag,tag.startsWith("v")?tag.substring(1):tag,url,"https://github.com/"+REPOSITORY+"/releases/tag/"+tag,digest,size);
+        try{
+            JSONObject root=new JSONObject(json);
+            if(root.optBoolean("draft")||root.optBoolean("prerelease"))throw new IOException("Not a stable release");
+            String tag=root.getString("tag_name");
+            Version release=Version.parse(tag);
+            if(!release.suffix.isEmpty())throw new IOException("Prerelease tag");
+            String page=root.getString("html_url");
+            Matcher match=RELEASE_PAGE.matcher(page);
+            if(!match.matches()||!tag.equals(match.group(2)))throw new IOException("Unexpected release page");
+            String expected=match.group(1)+"/releases/download/"+tag+"/mahoyo-unofficial.apk";
+            JSONArray assets=root.getJSONArray("assets");
+            ReleaseUpdate found=null;
+            for(int i=0;i<assets.length();i++){
+                JSONObject asset=assets.getJSONObject(i);
+                if(!asset.optString("name").equals("mahoyo-unofficial.apk"))continue;
+                if(found!=null)throw new IOException("Duplicate APK asset");
+                String url=asset.getString("browser_download_url");
+                if(!url.equals(expected))throw new IOException("Unexpected release download URL");
+                long size=asset.getLong("size");
+                if(size<1||size>256L*1024*1024)throw new IOException("Invalid APK size");
+                String digest=asset.optString("digest","");
+                if(!digest.isEmpty()&&!digest.matches("sha256:[0-9a-f]{64}"))throw new IOException("Invalid APK digest");
+                found=new ReleaseUpdate(tag,tag.startsWith("v")?tag.substring(1):tag,url,page,digest,size);
             }if(found==null)throw new IOException("Release has no APK");return found;
         }catch(JSONException|IllegalArgumentException error){throw new IOException("Invalid release metadata",error);}
     }

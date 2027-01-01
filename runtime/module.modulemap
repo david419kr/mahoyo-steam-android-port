@@ -1,0 +1,4 @@
+module MahoyoRuntime {
+    header "runtime_api.h"
+    export *
+}

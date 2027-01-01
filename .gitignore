@@ -21,7 +21,9 @@ __pycache__/
 *.exe
 *.dll
 *.png
-!/android/app/src/main/res/drawable/launcher_icon.png
+!/data/res/drawable/launcher_icon.png
+!/assets/ios.png
+!/assets/various.png
 *.jpg
 *.avif
 *.mp4
@@ -32,3 +34,17 @@ __pycache__/
 *.log
 
 /dependencies/vcpkg_installed/
+
+/.build/
+/.swiftpm/
+/.sourcekit-lsp/
+/ios/build/
+/ios/.local/
+/ios/Steam/target/
+*.ipa
+*.whs
+*.thumb
+*.mobileprovision
+*.p12
+*.xcuserstate
+.DS_Store

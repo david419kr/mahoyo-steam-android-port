@@ -66,14 +66,23 @@
            <<",\"page\":"<<vm.variable(0x462)<<",\"opcode\":"<<op<<'}';
         return out.str();
     }
-    std::string steamCheckpoint(const std::string& command,const std::string& payload) {
+    void startCheckpointModule(const std::string& module,int archiveMode,int entry,int returnMode,int checkpoint) {
+        play(module,false);
+        machine->setVariable(24,archiveMode);
+        machine->setVariable(26,entry);
+        machine->setVariable(500,returnMode);
+        machine->setVariable(459,checkpoint);
+        if(returnMode&&entry){archiveReplay=entry;archiveCheckpoint=checkpoint;}
+        pump();
+    }
+    std::string steamCheckpoint(const std::string& command,const std::string& payload,const std::filesystem::path &folder = {}) {
         using Error=mahoyo::save::Error;
         std::istringstream request(payload);
         std::string extra;
         if(command=="steamInspect"){
             int slot;
             if(!(request>>slot)||request>>extra||slot<1||slot>ManualSlotCount)throw Error("Invalid Steam export slot");
-            auto doc=mahoyo::save::read(savePath(slot));
+            auto doc=mahoyo::save::read(folder.empty()?savePath(slot):folder/savePath(slot).filename());
             Machine vm(*this);vm.loadState(doc.vm);
             steamSection(vm.moduleName());
             auto op=steamOpcode(loadModule(vm.moduleName()),vm.filePc()-4);
@@ -100,7 +109,7 @@
         const auto section=steamSection(module);
         const auto op=steamOpcode(loadModule(module),pc);
         if(op==0x140?(textId<0||size_t(textId)>=table.size()):textId!=-1)throw Error("Invalid Steam checkpoint text");
-        auto stage=savePath(1).parent_path()/("steam-import-"+leaf);
+        auto stage=(folder.empty()?savePath(1).parent_path():folder)/("steam-import-"+leaf);
         if(std::filesystem::exists(stage))throw Error("Steam staging file already exists");
 
         // Replay with the verified local scripts. Never jump to a cloud-supplied
@@ -109,19 +118,8 @@
         auto next=std::make_unique<Runtime>(path.c_str(),languageAssets.edition().c_str(),languageAssets.current().c_str(),true);
         if(!next->error.empty())throw Error("Steam replay metadata unavailable");
         next->command("textSpeed","0");
-        next->play(module,false);
-        if(hasContext){
-            auto& vm=*next->machine;
-            vm.setVariable(24,archiveMode);
-            vm.setVariable(26,archiveEntry);
-            vm.setVariable(500,returnMode);
-            vm.setVariable(459,checkpoint);
-            if(returnMode&&archiveEntry){
-                next->archiveReplay=archiveEntry;
-                next->archiveCheckpoint=checkpoint;
-            }
-        }
-        next->pump();
+        if(hasContext)next->startCheckpointModule(module,archiveMode,archiveEntry,returnMode,checkpoint);
+        else next->play(module);
         HistoryReplayDriver driver(*next);
         const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(45);
         for(size_t step=0;step<250000;++step){
