@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="assets/various.png" width="54%" alt="WITCH ON THE HOLY NIGHT on phones, tablets and foldables">
-  <img src="assets/ios.png" width="43%" alt="WITCH ON THE HOLY NIGHT running on iOS and iPadOS">
-</p>
+| Android | iOS / iPadOS |
+| :---: | :---: |
+| ![WITCH ON THE HOLY NIGHT on phones, tablets and foldables](assets/various.png) | ![WITCH ON THE HOLY NIGHT running on iOS and iPadOS](assets/ios.png) |
 
 # WITCH ON THE HOLY NIGHT — Unofficial Android and iOS Ports
 

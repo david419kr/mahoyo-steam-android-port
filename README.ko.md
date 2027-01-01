@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="assets/various.png" width="54%" alt="다양한 휴대폰·태블릿·폴더블폰에서 실행하는 마법사의 밤">
-  <img src="assets/ios.png" width="43%" alt="iOS와 iPadOS 기기에서 실행한 마법사의 밤">
-</p>
+| Android | iOS / iPadOS |
+| :---: | :---: |
+| ![다양한 휴대폰·태블릿·폴더블폰에서 실행하는 마법사의 밤](assets/various.png) | ![iOS와 iPadOS 기기에서 실행한 마법사의 밤](assets/ios.png) |
 
 # 마법사의 밤 — 비공식 Android·iOS 포트
 

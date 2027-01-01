@@ -1,7 +1,6 @@
-<p align="center">
-  <img src="assets/various.png" width="54%" alt="さまざまなスマートフォン・タブレット・折りたたみ端末で動く魔法使いの夜">
-  <img src="assets/ios.png" width="43%" alt="iOS・iPadOS 端末で動作する魔法使いの夜">
-</p>
+| Android | iOS / iPadOS |
+| :---: | :---: |
+| ![さまざまなスマートフォン・タブレット・折りたたみ端末で動く魔法使いの夜](assets/various.png) | ![iOS・iPadOS 端末で動作する魔法使いの夜](assets/ios.png) |
 
 # 魔法使いの夜 — 非公式 Android・iOS 移植版
 
