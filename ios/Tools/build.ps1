@@ -1,4 +1,5 @@
-param([int]$BuildNumber = 1)
+[CmdletBinding()]
+param()
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:Path
@@ -20,5 +21,5 @@ try {
 Set-Location ..
 xcross swift build --target-platform iphone --configuration release --ipa
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-python ios/Tools/package.py $BuildNumber
+python ios/Tools/package.py
 exit $LASTEXITCODE

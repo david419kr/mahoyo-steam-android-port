@@ -64,7 +64,8 @@ private enum Backup {
         for (name,data) in payload {
             rows.append(["name":name,"size":data.count,"sha256":data.digest,"modified":when])
         }
-        payload[manifest] = try JSONSerialization.data(withJSONObject:["application":"org.mahoyo.port.unofficial","schema":1,"version":"0.1.0","files":rows])
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""
+        payload[manifest] = try JSONSerialization.data(withJSONObject:["application":"org.mahoyo.port.unofficial","schema":1,"version":version,"files":rows])
         var zip = Data(), directory = Data()
         for name in [manifest]+payload.keys.filter({$0 != manifest}).sorted() {
             guard let d = payload[name] else { continue }

@@ -11,6 +11,8 @@ Run the PowerShell commands from the repository root. Choose [Android](#android)
 
 Edit shared sources once. Run both builds after changing the runtime or shared resources. Keep game files, signing credentials and test data out of Git.
 
+Set both apps' release version and build number in [version.json](version.json). The three-part `version` sets Android `versionName` and iOS `CFBundleShortVersionString`. Increase the integer `build` for each release. It sets Android `versionCode` and iOS `CFBundleVersion`.
+
 ## Android
 
 ### Tools
@@ -70,10 +72,10 @@ The Windows build uses PowerShell 7, Swift 6.4.4, xcross 2.4.2 with the iPhoneOS
 ```powershell
 xcross swift doctor
 rustup target add aarch64-apple-ios
-pwsh -NoProfile -File .\ios\Tools\build.ps1 -BuildNumber 50
+pwsh -NoProfile -File .\ios\Tools\build.ps1
 ```
 
-Use an increasing build number for upgrades. The script builds the locked Rust library, compiles the shared runtime and iOS app with SwiftPM, then adds the shader source, installation rules, common resources, icons and license texts. It checks the archive, bundle ID and arm64 iPhoneOS executable.
+The script builds the locked Rust library, compiles the shared runtime and iOS app with SwiftPM, then adds the shader source, installation rules, common resources, icons and license texts. It checks the archive, bundle ID and arm64 iPhoneOS executable.
 
 Use **`ios/build/Mahoyo.ipa`** for signing. The IPA in `build/xcross-ios/` is an intermediate without the packaged resources. The final IPA is unsigned. Sign it for the target device and preserve the existing app identity (`org.mahoyo.port.unofficial.ios`) when updating. [iOS verification notes](ios/STATUS.md) record earlier device tests.
 

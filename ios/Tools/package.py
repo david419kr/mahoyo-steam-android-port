@@ -1,5 +1,5 @@
 """Package public assets and inspect the final iPhoneOS executable."""
-import sys, plistlib, struct, subprocess, zipfile
+import json, plistlib, struct, subprocess, zipfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -7,14 +7,15 @@ out = root / "build/Mahoyo.ipa"
 base = "Payload/Mahoyo.app/"
 resources = root / "Resources"
 shared = root.parent / "data"
+release = json.loads((root.parent / "version.json").read_bytes())
 with zipfile.ZipFile(root.parent / "build/xcross-ios/Mahoyo.ipa") as src, zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as dest:
     for entry in src.infolist():
         data = src.read(entry)
         if entry.filename == base+"Info.plist":
             info = plistlib.loads(data)
             assert info["CFBundleIdentifier"] == "org.mahoyo.port.unofficial.ios"
-            info.update(CFBundleDisplayName="마법사의 밤", CFBundleVersion=str(int(sys.argv[1])),
-                        CFBundleShortVersionString="0.3.0", UIFileSharingEnabled=True,
+            info.update(CFBundleDisplayName="마법사의 밤", CFBundleVersion=str(release["build"]),
+                        CFBundleShortVersionString=release["version"], UIFileSharingEnabled=True,
                         LSSupportsOpeningDocumentsInPlace=True, UIStatusBarHidden=True,
                         CFBundleLocalizations=["ko","en","ja","zh-Hans","zh-Hant"],
                         UIDeviceFamily=[1,2], UIRequiresFullScreen=True,
@@ -48,4 +49,5 @@ with zipfile.ZipFile(out) as ipa:
         if cmd == 0x2c: cryptid = struct.unpack_from("<I",data,p+16)[0]
         p += size
     assert (magic,cpu,kind,platform,cryptid) == (0xfeedfacf,0x100000c,2,2,0)
-    print(out, out.stat().st_size, "bytes, arm64 iPhoneOS, cryptid=0, build",info["CFBundleVersion"])
+    print(out, out.stat().st_size, "bytes, arm64 iPhoneOS, cryptid=0, version",
+          info["CFBundleShortVersionString"], "build", info["CFBundleVersion"])
