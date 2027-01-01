@@ -1,4 +1,5 @@
 #include "runtime_api.h"
+#include <atomic>
 #include "language_assets.h"
 #include "language_text.h"
 #include "steam11_script_prefixes.h"
@@ -52,7 +53,7 @@
 namespace {
 using mahoyo::vm::Flow;
 using mahoyo::vm::Machine;
-uint64_t historyToken(){static uint64_t token=0;if(token==UINT64_MAX)throw mahoyo::vm::Error("History identity exhausted");return ++token;}
+uint64_t historyToken(){static std::atomic<uint64_t> token{0};if(token==UINT64_MAX)throw mahoyo::vm::Error("History identity exhausted");return ++token;}
 std::string quote(const std::string& value) {
     std::string out="\"";
     const char* hex="0123456789abcdef";
@@ -214,6 +215,11 @@ struct Runtime final:mahoyo::vm::Host {
     std::filesystem::path root;
     bool isolatedReplay=false;
     uint64_t historyRowsAppended=0,runtimeEpoch=historyToken();
+    struct HistoryOrigin {
+        std::string module;
+        int archiveMode,entry,returnMode,checkpoint;
+    };
+    std::optional<HistoryOrigin> loadedOrigin;
     std::string rewindFailure;
     mahoyo::language::Assets languageAssets;
     std::unique_ptr<Machine> machine;
@@ -1110,7 +1116,7 @@ struct Runtime final:mahoyo::vm::Host {
     #include "input_runtime.inc"
     void historyChanged(){historyRevision=historyToken();cachedHistoryRevision=0;}
     void resetHistorySession(){historyReplay.reset();historyGeneration=historyToken();}
-    void clearHistory(){historyRowsAppended=0;history.clear();historySources.clear();historyMeta.clear();historyChanged();resetHistorySession();}
+    void clearHistory(){loadedOrigin.reset();historyRowsAppended=0;history.clear();historySources.clear();historyMeta.clear();historyChanged();resetHistorySession();}
     bool effectNoiseKeys(const mahoyo::effects::Clip& clip)const{return clip.propertiesMetadata&&mahoyo::effects::isSelected(clip,mahoyo::effects::AuxResourceAndScale)&&std::any_of(clip.frames.begin(),clip.frames.end(),[](const auto& f){return f.properties[11]!=-32766&&f.properties[11]!=-32767;});}
     void savedEffectNoise(Effect& e,int schema,const Layer& saved){if(schema<19){if(effectNoiseKeys(effectClips.at(e.clip)))throw mahoyo::save::Error("Legacy active/stopped effect lacks initial noise state");e.properties.decimalMode=saved.decimalMode;}try{mahoyo::noise::decode(e.properties.decimalMode);}catch(const std::exception&){throw mahoyo::save::Error("Invalid saved effect noise baseline");}}
     std::map<int,Effect> readStoppedEffectBases(std::istream& input,const std::map<int,Layer>& scene,const std::vector<Effect>& running,int schema){
@@ -1279,7 +1285,7 @@ struct Runtime final:mahoyo::vm::Host {
         s<<"{\"id\":"<<m.id<<",\"path\":"<<quote(resourceName("opening_ja.mp4"))<<",\"positionMs\":"<<m.positionMs<<",\"durationMs\":"<<m.durationMs<<",\"seekSerial\":"<<m.seekSerial<<",\"volume\":0.4,\"paused\":"<<((paused||mode=="history")?"true":"false");
         if(m.seekSerial)s<<",\"seekToMs\":"<<m.seekToMs;s<<'}';return s.str();
     }
-    std::filesystem::path savePath(int slot) const {return root.parent_path()/"savedata"/("slot"+std::to_string(slot)+".whs");}
+    std::filesystem::path savePath(int slot) const {return root.parent_path()/"savedata"/(slot==0?"quick.whs":"slot"+std::to_string(slot)+".whs");}
     std::filesystem::path seenPath() const {return root.parent_path()/"savedata/seen-images.whp";}
     std::set<std::string> readSeenImages() const {
         std::set<std::string> result;if(!std::filesystem::exists(seenPath()))return result;
@@ -1400,12 +1406,12 @@ struct Runtime final:mahoyo::vm::Host {
     }
     void saveGame(int slot) {
         if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
-        if(slot<1||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
+        if(slot<0||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
         auto document=saveDocument();
-        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);activeSlot=slot;notice="Saved";
+        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);if(slot)activeSlot=slot;notice="Saved";
     }
     void loadGame(int slot) {
-        if(slot<1||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
+        if(slot<0||slot>ManualSlotCount)throw mahoyo::save::Error("Invalid save slot");
         std::error_code missing;
         if(!std::filesystem::exists(savePath(slot),missing)&&!missing){notice="No saved game was found.";return;}
         const auto document=mahoyo::save::read(savePath(slot));auto candidate=std::make_unique<Machine>(*this);candidate->loadState(document.vm);
@@ -1539,12 +1545,13 @@ struct Runtime final:mahoyo::vm::Host {
         intermission.reset();opening.stop();alphaRules.remove(-1);pendingEffectCaptures.clear();frameOverrides=std::move(restoredFrames);resetGlobalShake();machine=std::move(candidate);layers=std::move(restored);preloads=std::move(restoredPreloads);preloadsDirty=true;paragraph=std::move(restoredText);paragraphSources=std::move(restoredLanguage.paragraph);historySources=std::move(restoredLanguage.history);paragraphItalic=restoredParagraphItalic;fontCarryItalic=restoredFontCarry!=0;history=std::move(restoredHistory);textLine=int(document.textLine);hidden=document.hidden;
         pageCursor=machine->atPageEnd();
         choices.reset();historyMeta=std::move(restoredHistoryMeta);historyChanged();resetHistorySession();
+        loadedOrigin=HistoryOrigin{machine->moduleName(),machine->variable(24),machine->variable(26),machine->variable(500),machine->variable(459)};
         waitClock=restoredWaitClock;inputRegion.restore(restoredInput);inputJumpRelease=0;
         windowFade.reset(restoredWindowVisible,restoredWindowAlpha);windowMode=restoredWindowMode;pendingWindowMode.reset();
         reveal.reset(paragraph,tick,true);
         screenWave=std::move(restoredScreen);waitingScreenWave=false;wavePlatformSeen=false;
         archiveReplay=restoredArchive;archiveSelected=restoredArchive;archiveCheckpoint=restoredCheckpoint;
-        mode="play";wait="input";transition.active=false;error.clear();cancelLayer(-1);stoppedEffectBases=std::move(restoredEffectBases);layerPulseCache=restoredPulseCache;noise=std::move(restoredNoise);waves=std::move(restoredWaves);effects=std::move(restoredEffects);resetEffectRegistry();registeredEffectIds=std::move(restoredHost20.registeredEffects);particleOverlays=std::move(restoredParticles);randomState=restoredHost20.randomState;automatic=false;skipping=false;deadline=tick+uint64_t(autoDelay);resetAudio();activeSlot=slot;
+        mode="play";wait="input";transition.active=false;error.clear();cancelLayer(-1);stoppedEffectBases=std::move(restoredEffectBases);layerPulseCache=restoredPulseCache;noise=std::move(restoredNoise);waves=std::move(restoredWaves);effects=std::move(restoredEffects);resetEffectRegistry();registeredEffectIds=std::move(restoredHost20.registeredEffects);particleOverlays=std::move(restoredParticles);randomState=restoredHost20.randomState;automatic=false;skipping=false;deadline=tick+uint64_t(autoDelay);resetAudio();if(slot)activeSlot=slot;
         for(const auto& a:document.audio){sound(a.name,a.channel,a.loop);audio.back().volume=a.volume;audio.back().pan=hostSchema>=21?restoredAudioPans.at(a.channel):64;}
         if(restoredIntermission){intermission.restoreReady(++intermissionGeneration,restoredIntermission);mode="teatime";wait="teatime";havePlatformTime=false;}
         if(flushShared())notice="Loaded";++version;
@@ -2147,7 +2154,15 @@ struct Runtime final:mahoyo::vm::Host {
             else if(type=="skip"){skipping=payload=="1"?true:payload=="0"?false:!skipping;if(skipping){reveal.finish();deadline=tick;}}
             else if(type=="hide")hidden=!hidden;
             else if(type=="history"){if(mode=="play"||mode=="history"){mode=mode=="history"?"play":"history";resetHistorySession();historyChanged();havePlatformTime=false;}}
-            else if(type=="save"||type=="load"){try{int slot=payload.empty()?activeSlot:std::stoi(payload);if(type=="save")saveGame(slot);else loadGame(slot);}catch(const std::exception& e){notice=e.what();}}
+            else if(type=="save"||type=="load"||type=="quickSave"||type=="quickLoad"){
+                const bool quick=type=="quickSave"||type=="quickLoad";
+                if(quick&&(inputRegion.restricted()||choices.active()||intermission.active()||(mode!="play"&&mode!="title")))return;
+                try{
+                    int slot=quick?0:payload.empty()?activeSlot:std::stoi(payload);
+                    if(!quick&&slot==0)throw mahoyo::save::Error("Invalid save slot");
+                    if(type=="save"||type=="quickSave")saveGame(slot);else loadGame(slot);
+                }catch(const std::exception& e){notice=e.what();}
+            }
             if(inputRegion.jumpQueued()&&!paused&&error.empty()){effectWaitLayer.reset();finishInputJump();}
             if(!inputRegion.jumpQueued()&&!paused&&error.empty()&&((wait=="movieReady"&&opening.state().prepared)||(wait=="movie"&&opening.state().status==mahoyo::movie::Status::Finished))){havePlatformTime=false;resume();}
             if(error.empty())sampleLayerPulses(); //A resumed script may change its quad at the same tick.
@@ -2255,3 +2270,17 @@ extern "C" const char* woh_command(uint64_t id,const char* type,const char* payl
 extern "C" void woh_wave_clock(uint64_t id,uint64_t now) {std::lock_guard<std::mutex> lock(mutex);auto i=runtimes.find(id);if(i!=runtimes.end())i->second->sampleWaveClock(now);}
 extern "C" const char* woh_snapshot(uint64_t id) {std::lock_guard<std::mutex> lock(mutex);auto i=runtimes.find(id);if(i==runtimes.end())return invalid;return guardedSnapshot(*i->second);}
 extern "C" void woh_destroy(uint64_t id) {std::lock_guard<std::mutex> lock(mutex);runtimes.erase(id);}
+
+// Replay only verified local scripts in an isolated instance. Long imports
+// must not hold the live runtime's global command lock or modify its saves.
+extern "C" const char *mh_checkpoint(const char *root,const char *stage,const char *language,
+                                      const char *command,const char *argument) {
+    static thread_local std::string result;
+    try {
+        if (std::string(command)!="steamInspect" && std::string(command)!="steamImport") return nullptr;
+        Runtime isolated(root,"official",language,true);
+        if (!isolated.error.empty()) return nullptr;
+        result=isolated.steamCheckpoint(command,argument,std::filesystem::u8path(stage));
+        return result.c_str();
+    } catch (...) { return nullptr; }
+}

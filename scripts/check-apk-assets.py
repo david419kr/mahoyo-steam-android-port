@@ -43,7 +43,7 @@ def check(path):
         if len(rasters) != 1:
             raise ValueError(f'Expected only the custom launcher raster: {rasters}')
         actual = Image.open(BytesIO(apk.read(rasters[0]))).convert('RGBA')
-        expected = Image.open(ROOT / 'android/app/src/main/res/drawable/launcher_icon.png').convert('RGBA')
+        expected = Image.open(ROOT / 'data/res/drawable/launcher_icon.png').convert('RGBA')
         if actual.size != expected.size or actual.getchannel('A').tobytes() != expected.getchannel('A').tobytes():
             raise ValueError('Custom launcher icon dimensions/alpha differ')
         # AAPT may normalize RGB under transparent pixels; compare visible color contributions.

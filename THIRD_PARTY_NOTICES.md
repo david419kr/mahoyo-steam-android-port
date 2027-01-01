@@ -1,6 +1,10 @@
 # Third-party notices
 
-Original project source code is licensed under the [MIT License](LICENSE), copyright 2026 david419kr. That license does not replace the terms of third-party components or grant rights to the original game, translations, trademarks, or the README demonstration screenshot. Game resources are obtained from the user's installation and are not bundled in the APK.
+Original project source code is licensed under the [MIT License](LICENSE), copyright 2026 david419kr. That license does not replace the terms of third-party components or grant rights to the original game, translations, trademarks, or the README demonstration images. Game resources are obtained from the user's installation and are not bundled in the APK or IPA.
+
+## iOS components
+
+The iOS Steam client uses [steamwire 0.3.1](https://github.com/ZoniBoy00/steamwire) ([LGPL 2.1](ios/Steam/LICENSE.steamwire)). The [Cargo lockfile](ios/Steam/Cargo.lock) records the resolved Rust dependencies. Audio decoding uses [stb_vorbis](ios/Sources/Engine/Vendor/stb_vorbis.c), which includes its MIT and public domain alternatives. The IPA packaging script includes the project, steamwire and stb_vorbis license texts. Review the complete dependency and redistribution requirements before distributing an IPA.
 
 ## Components distributed in the APK
 
@@ -32,7 +36,7 @@ The [runtime inventory](licenses/runtime-components.json) records all resolved a
 | [org.tukaani](https://tukaani.org/xz/java.html) — xz | 1.10 | 0BSD | [xz-COPYING.txt](licenses/runtime/xz-COPYING.txt) |
 | LZMA decoder and ARM64 assembly | 7-Zip commit `b88c6bc09339de32f7d18bbab900686b244f42ba` | Public domain | [Notice](licenses/runtime/lzma-NOTICE.txt), [source identities](https://github.com/david419kr/mahoyo-steam-android-port/blob/main/dependencies/lzma/source.json) |
 
-JavaSteam and its depot downloader are built from commit `433f2ad15c36d5e690a4fe77401ec3f6b960641e`. Android downloader and codec modifications are recorded, with upstream and modified hashes, in [dependencies/steam.json](https://github.com/david419kr/mahoyo-steam-android-port/blob/main/dependencies/steam.json). Other runtime dependencies are used without project source modifications. D8/L8 performs the normal Android bytecode transformation.
+JavaSteam and its depot downloader are built from commit `433f2ad15c36d5e690a4fe77401ec3f6b960641e`. Android downloader and codec modifications are recorded, with upstream and modified hashes, in [dependencies/steam.json](dependencies/steam.json). Other runtime dependencies are used without project source modifications. D8/L8 performs the normal Android bytecode transformation.
 
 The Public Suffix List data distributed with OkHttp is separately licensed under [MPL-2.0](licenses/runtime/MPL-2.0.txt); retain its [notice](licenses/runtime/public-suffix-list-NOTICE.txt). The [matching source list](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/public-suffix-list-5.1.0-source.txt) is provided alongside the APK. Its rules reproduce the packaged table byte for byte. Zstandard also retains the bundled [xxHash notice](licenses/runtime/xxhash-NOTICE.txt).
 

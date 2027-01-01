@@ -10,6 +10,9 @@ const char* woh_command(uint64_t handle, const char* type, const char* payload);
 void woh_wave_clock(uint64_t handle, uint64_t uptime_ms);
 const char* woh_snapshot(uint64_t handle);
 void woh_destroy(uint64_t handle);
+// Isolated Steam checkpoint conversion. The result is valid until the next call on this thread.
+const char *mh_checkpoint(const char *engine, const char *saves, const char *language,
+                          const char *command, const char *argument);
 #ifdef __cplusplus
 }
 #endif

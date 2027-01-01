@@ -6,6 +6,10 @@
 #include <queue>
 #include <set>
 #include <tuple>
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#include <exception>
+#endif
 
 namespace mahoyo::assets {
 namespace {
@@ -56,17 +60,43 @@ Rect cropRect(uint32_t w,uint32_t h,Rect p){if(!p.right&&!p.bottom)p={0,0,w,h};r
 Image canvas(Rect p){uint32_t w=p.right-p.left,h=p.bottom-p.top;allocation(uint64_t(w)*h,MaxPixels);return {w,h,std::vector<uint8_t>(size_t(w)*h*4)};}
 using Palette=std::array<std::array<uint8_t,4>,256>;
 Palette palette(Bytes data,bool swizzle=false){require(data.size>=1024,"Truncated image palette");Palette result{};for(size_t i=0;i<256;++i){for(int c=0;c<3;++c)result[i][size_t(c)]=data.data[i*4+size_t(c)];auto a=data.data[i*4+3];result[i][3]=a>=128?255:uint8_t((a<<1)|(a>>6));}if(swizzle)for(size_t i=0;i<256;i+=32)for(size_t j=0;j<8;++j)std::swap(result[i+8+j],result[i+16+j]);return result;}
-Image decodeMzp(Bytes data,Rect area){
- Mzp m(data);area=cropRect(m.width,m.height,area);auto out=canvas(area);Palette global{};if(m.kind==1)global=palette(m.members[0].slice(16,1024),m.depth!=1);
- for(size_t i=0;i<size_t(m.nx)*m.ny;++i){
+Image decodeMzp(Bytes data,Rect area,bool fontPage=false){
+ Mzp m(data);
+ if(fontPage)require(m.kind==1&&m.width==1024&&m.height==1024,"Invalid font sheet");
+ area=cropRect(m.width,m.height,area);auto out=canvas(area);Palette global{};if(m.kind==1)global=palette(m.members[0].slice(16,1024),fontPage||m.depth!=1);
+ const size_t tiles=size_t(m.nx)*m.ny;
+ auto decodeTile=[&](size_t i){
   uint32_t x=uint32_t(i%m.nx),y=uint32_t(i/m.nx),sx=x?m.border:0,sy=y?m.border:0;uint64_t dx=uint64_t(x)*(m.tw-2*m.border)+sx,dy=uint64_t(y)*(m.th-2*m.border)+sy;require(dx<=m.width&&dy<=m.height,"MZP tile placement outside source");uint32_t cw=std::min<uint32_t>(m.tw-sx-(x<m.nx-1?m.border:0),m.width-uint32_t(dx)),ch=std::min<uint32_t>(m.th-sy-(y<m.ny-1?m.border:0),m.height-uint32_t(dy));
-  uint32_t left=std::max<uint32_t>(uint32_t(dx),area.left),top=std::max<uint32_t>(uint32_t(dy),area.top),right=std::min<uint32_t>(uint32_t(dx)+cw,area.right),bottom=std::min<uint32_t>(uint32_t(dy)+ch,area.bottom);if(left>=right||top>=bottom)continue;
-  auto raw=decodeMzx(m.members[i+1]);Bytes b{raw.data(),raw.size()};size_t pixels=size_t(m.tw)*m.th;Palette colors=global;size_t indices=0;
+  uint32_t left=std::max<uint32_t>(uint32_t(dx),area.left),top=std::max<uint32_t>(uint32_t(dy),area.top),right=std::min<uint32_t>(uint32_t(dx)+cw,area.right),bottom=std::min<uint32_t>(uint32_t(dy)+ch,area.bottom);if(left>=right||top>=bottom)return;
+  const size_t pixels=size_t(m.tw)*m.th;
+  const auto src=m.members[i+1];
+  require(le(src,4)==(m.kind==1?pixels:m.kind==0xc?pixels+1056:pixels*4),"Invalid tile expansion");
+  auto raw=decodeMzx(src);Bytes b{raw.data(),raw.size()};Palette colors=global;size_t indices=0;
   if(m.kind==1)require(raw.size()==pixels,"Indexed tile length mismatch");
   else if(m.kind==0xc){require(raw.size()>=32&&le(b,0)==0x00504548&&le(b,20)==m.tw&&le(b,24)==m.th&&le(b,4)==32+pixels+1024&&raw.size()==32+pixels+1024,"Invalid HEP tile");colors=palette(b.slice(32+pixels,1024));indices=32;}
   else require(raw.size()==pixels*4,"Truecolor tile length mismatch");
-  for(uint32_t py=top;py<bottom;++py)for(uint32_t px=left;px<right;++px){size_t source=size_t(sy+py-uint32_t(dy))*m.tw+sx+px-uint32_t(dx),dest=(size_t(py-area.top)*out.width+px-area.left)*4;auto* p=out.rgba.data()+dest;if(m.kind==1||m.kind==0xc)std::memcpy(p,colors[raw[indices+source]].data(),4);else{auto packed=le(b,source*2,2);auto fine=raw[pixels*2+source];p[0]=uint8_t(((packed&0xf800)>>8)|(fine>>5));p[1]=uint8_t(((packed&0x07e0)>>3)|((fine>>3)&3));p[2]=uint8_t(((packed&0x001f)<<3)|(fine&7));p[3]=raw[pixels*3+source];}}
+  for(uint32_t py=top;py<bottom;++py)for(uint32_t px=left;px<right;++px){size_t source=size_t(sy+py-uint32_t(dy))*m.tw+sx+px-uint32_t(dx),dest=(size_t(py-area.top)*out.width+px-area.left)*4;auto* p=out.rgba.data()+dest;if(m.kind==1||m.kind==0xc)std::memcpy(p,colors[raw[indices+source]].data(),4);else{auto packed=raw[source*2]|(unsigned(raw[source*2+1])<<8);auto fine=raw[pixels*2+source];p[0]=uint8_t(((packed&0xf800)>>8)|(fine>>5));p[1]=uint8_t(((packed&0x07e0)>>3)|((fine>>3)&3));p[2]=uint8_t(((packed&0x001f)<<3)|(fine&7));p[3]=raw[pixels*3+source];}}
+ };
+#ifdef __APPLE__
+ // Border removal gives each tile a disjoint output rectangle. Limit temporary
+ // memory to four normal tiles and never unwind through a dispatch callback.
+ if(tiles>=8 && uint64_t(out.width)*out.height>=1000000 && uint64_t(m.tw)*m.th<=512*512) {
+    struct Work {
+        decltype(decodeTile)& decode;
+        size_t count;
+        std::array<std::exception_ptr,4> errors{};
+    } work{decodeTile,tiles};
+    dispatch_apply_f(work.errors.size(),DISPATCH_APPLY_AUTO,&work,[](void* context,size_t lane) {
+        auto& job=*static_cast<Work*>(context);
+        try {
+            for(size_t i=lane;i<job.count;i+=job.errors.size())job.decode(i);
+        } catch(...) {job.errors[lane]=std::current_exception();}
+    });
+    for(auto& error:work.errors)if(error)std::rethrow_exception(error);
+    return out;
  }
+#endif
+ for(size_t i=0;i<tiles;++i)decodeTile(i);
  return out;
 }
 Image decodeCbg(Bytes data,Rect area){
@@ -82,13 +112,50 @@ Image decodeCbg(Bytes data,Rect area){
 }
 Bytes Bytes::slice(size_t offset,size_t length)const{if(offset>size||length>size-offset)throw Error("Truncated asset range");return {data+offset,length};}
 std::vector<uint8_t> decodeMzx(Bytes data,bool invert){
- Reader r{data};require(prefix(r.take(4),"MZX0",4),"Not MZX0");auto length=r.integer();allocation(length);std::vector<uint8_t> out;out.reserve(size_t(length)+128);std::array<uint16_t,64> ring{};if(invert)ring.fill(0xffff);size_t ringPos=0;int reset=0;
- while(out.size()<length){auto flags=r.integer(1);uint32_t command=flags&3,argument=flags>>2,count=command==2?1:argument+1;if(reset<=0)reset=4096;if(command==0){uint16_t previous=reset==4096?(invert?0xffff:0):uint16_t(le({out.data(),out.size()},out.size()-2,2));for(uint32_t n=0;n<count;++n){out.push_back(uint8_t(previous));out.push_back(uint8_t(previous>>8));}}
-  else if(command==1)backcopy(out,2*(r.integer(1)+1),count*2);
-  else if(command==2){auto v=ring[argument];out.push_back(uint8_t(v));out.push_back(uint8_t(v>>8));}
-  else{auto literal=r.take(count*2);for(uint32_t n=0;n<count;++n){auto v=uint16_t(le(literal,n*2,2));if(invert)v^=0xffff;out.push_back(uint8_t(v));out.push_back(uint8_t(v>>8));ring[ringPos]=v;ringPos=(ringPos+1)&63;}}reset-=int(count);
+ Reader r{data};
+ require(prefix(r.take(4),"MZX0",4),"Not MZX0");
+ const size_t length=r.integer();
+ allocation(length);
+ // A final MZX token can run beyond the declared length by at most 127 bytes.
+ std::vector<uint8_t> out(length+128);
+ const uint16_t initial=invert?0xffff:0;
+ std::array<uint16_t,64> ring{};
+ ring.fill(initial);
+ size_t pos=0,ringPos=0;
+ int reset=0;
+ auto emit=[&](uint16_t v) {
+    out[pos++]=uint8_t(v);
+    out[pos++]=uint8_t(v>>8);
+ };
+ while(pos<length) {
+    const uint8_t flags=*r.take(1).data;
+    const int command=flags&3,argument=flags>>2,count=command==2?1:argument+1;
+    if(reset<=0)reset=4096;
+    if(command==0) {
+        const uint16_t previous=reset==4096?initial:uint16_t(out[pos-2]|(unsigned(out[pos-1])<<8));
+        for(int n=0;n<count;++n)emit(previous);
+    } else if(command==1) {
+        const size_t distance=2*(*r.take(1).data+1);
+        require(distance<=pos,"Back-reference before output");
+        // Overlapping references repeat the previously written words.
+        const size_t bytes=2*count;
+        if(distance>=bytes)std::memcpy(out.data()+pos,out.data()+pos-distance,bytes);
+        else for(size_t n=0;n<bytes;++n)out[pos+n]=out[pos+n-distance];
+        pos+=bytes;
+    } else if(command==2) {
+        emit(ring[argument]);
+    } else {
+        auto literal=r.take(2*count).data;
+        for(int n=0;n<count;++n) {
+            const uint16_t v=uint16_t(literal[2*n]|(unsigned(literal[2*n+1])<<8))^initial;
+            emit(v);
+            ring[ringPos++&63]=v;
+        }
+    }
+    reset-=count;
  }
- out.resize(length);return out;
+ out.resize(length);
+ return out;
 }
 std::vector<uint8_t> decodeLenzu(Bytes data){
  Reader r{data};std::array<uint8_t,32> magic{};std::memcpy(magic.data(),"LenZuCompressor",15);magic[16]='1';magic[20]='0';auto sig=r.take(32);require(!std::memcmp(sig.data,magic.data(),32),"Unsupported LenZu signature");uint32_t length=r.integer(),high=r.integer(),low=r.integer();r.integer();allocation(length);r.integer(1);auto rawBits=r.integer(1),minBits=r.integer(1),upper=r.integer(1),lowBits=r.integer(1),base=r.integer(1),alphabetBits=std::max(rawBits,minBits);require(rawBits>=3&&rawBits<16&&minBits>=3&&minBits<16&&lowBits<upper&&upper<16&&alphabetBits>=upper-lowBits&&base>=2&&base<9,"Unsupported LenZu options");uint32_t alphabet=1u<<alphabetBits,count=r.integer(1);if(!count)count=alphabet;require(count<=alphabet,"LenZu alphabet count exceeds range");std::vector<std::pair<uint32_t,uint64_t>> weights;std::set<uint32_t> symbols;
@@ -96,6 +163,21 @@ std::vector<uint8_t> decodeLenzu(Bytes data){
  else for(uint32_t n=0;n<count;++n){auto symbol=r.integer(1),weight=r.integer();require(symbol<alphabet&&symbols.insert(symbol).second,"Invalid LenZu symbol");weights.emplace_back(symbol,weight);}Tree tree(weights,true);Bits bits{r,true};std::vector<uint8_t> out;out.reserve(length);
  while(out.size()<length){bool reference=bits.read()!=0;uint32_t n=tree.symbol(bits);if(reference){n+=base;uint32_t distance=(tree.symbol(bits)<<lowBits)|bits.read(int(lowBits));distance+=base;require(n<=length-out.size(),"LenZu reference exceeds output");backcopy(out,distance,n);}else{++n;require(n<=length-out.size(),"LenZu literal exceeds output");while(n--)out.push_back(uint8_t(bits.read(8)));}}
  uint64_t crc=0;constexpr uint64_t multipliers[]{233,277,311,433};for(size_t i=0;i<out.size();++i)crc=(crc+out[i])*multipliers[i&3];require(crc==((uint64_t(high)<<32)|low),"LenZu checksum mismatch");return out;
+}
+Image decodeFontPage(Bytes data) {
+    // Font palettes use the swapped index order even for depth 1. The top
+    // half is ink and the corresponding bottom half is its expanded outline.
+    auto page=decodeMzp(data,{},true);
+    page.height/=2;
+    const auto plane=page.rgba.size()/2;
+    for(size_t at=0;at<plane;at+=4) {
+        auto *p=page.rgba.data()+at;
+        const auto ink=p[3],border=p[plane+3];
+        p[0]=p[1]=p[2]=ink;
+        p[3]=std::max(ink,border);
+    }
+    page.rgba.resize(plane);
+    return page;
 }
 ImageInfo imageInfo(Bytes data){if(prefix(data,"mrgd00",6)){Mzp m(data);return {m.width,m.height};}if(prefix(data,"CompressedBG_MT\0",16)){auto w=le(data,16),h=le(data,20),stripe=le(data,24),depth=le(data,28);require(w&&h&&stripe&&(depth==8||depth==24||depth==32),"Invalid CBG geometry");allocation(uint64_t(w)*h,MaxPixels);return {w,h};}throw Error("Unknown native image format");}
 Image decodeImage(Bytes data,Rect crop){if(prefix(data,"mrgd00",6))return decodeMzp(data,crop);if(prefix(data,"CompressedBG_MT\0",16))return decodeCbg(data,crop);throw Error("Unknown native image format");}

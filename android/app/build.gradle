@@ -84,6 +84,7 @@ android {
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
     kotlinOptions { jvmTarget = "17" }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.res.srcDir(new File(projectRoot, 'data/res'))
     sourceSets.main.assets.srcDir(uiAssetsDirectory)
     sourceSets.main.assets.srcDir(stagedProfile)
     sourceSets.main.assets.srcDir(licenseAssets)
