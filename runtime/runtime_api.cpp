@@ -1827,8 +1827,17 @@ struct Runtime final:mahoyo::vm::Host {
                 if(previous.known&&(previous.wait||previous.page))paragraph+='\n';
             }
             text=mahoyo::text::compactDialogueSpacing(mahoyo::text::stripDisplayControls(text),paragraph);
-            bool noWait=false;
-            for(const auto* suffix:{"@n","@e","@k"})if(text.size()>=2&&text.compare(text.size()-2,2,suffix)==0){if(std::string(suffix)!="@k"){noWait=true;waitFlag=0;if(std::string(suffix)=="@n")pageFlag=0;}text.resize(text.size()-2);}
+            auto stripSuffix=[&](const char* suffix){
+                if(text.size()<2||text.compare(text.size()-2,2,suffix)!=0)return false;
+                text.resize(text.size()-2);
+                return true;
+            };
+            if(stripSuffix("@n"))waitFlag=pageFlag=0;
+            const bool end=stripSuffix("@e");
+            const bool click=stripSuffix("@k");
+            // @k@e keeps the scripted click on a completed line. Inline fragments
+            // (pageFlag == 0) still run together and wait only for continued audio.
+            if(end&&(!click||pageFlag==0))waitFlag=0;
             const bool initialItalic=fontCarryItalic;
             const bool endingItalic=mahoyo::text::endingItalic(text,initialItalic);
             if(!text.empty()){
@@ -1843,11 +1852,11 @@ struct Runtime final:mahoyo::vm::Host {
             mahoyo::history::Row historyRow;historyRow.startsGroup=startsGroup;historyRow.endsGroup=waitFlag!=0||pageFlag!=0;historyRow.wait=waitFlag!=0;historyRow.page=pageFlag!=0;historyRow.initialItalic=initialItalic;historyRow.style=style;appendHistory(text,std::move(historyRow),rawText);
             ++textLine;++version;
             if(preparedInput||waitClock.pending()||preparedNoise||preparedRelative||!pendingLayerPulses.empty()||!waves.pending().empty()||screenWave.pending()||!pendingClockRotations.empty()||particleOverlays.pending()){
-                transition=Transition{++transitionId,tick,0,true,"[]","[]",1};transition.waitAfterReady=noWait||waitFlag==0?"frame":"input";
-                transition.deadlineAfterReady=noWait||waitFlag==0?tick:tick+(skipping?0:uint64_t(autoDelay));wait="transitionReady";return Flow::Yield;
+                transition=Transition{++transitionId,tick,0,true,"[]","[]",1};transition.waitAfterReady=waitFlag==0?"frame":"input";
+                transition.deadlineAfterReady=waitFlag==0?tick:tick+(skipping?0:uint64_t(autoDelay));wait="transitionReady";return Flow::Yield;
             }
             prepareWaitClock();
-            if(noWait||waitFlag==0)return Flow::Continue;
+            if(waitFlag==0)return Flow::Continue;
             wait="input";deadline=tick+(skipping?0:uint64_t(autoDelay));return Flow::Yield;
         }
         case 0x1a0:case 0x1a8: {

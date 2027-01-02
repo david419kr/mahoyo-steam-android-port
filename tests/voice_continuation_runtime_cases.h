@@ -1,5 +1,5 @@
 #pragma once
-// Synthetic dialogue and audio names only. Completion events model Android playback.
+// Synthetic dialogue and audio names only. Completion events model mobile playback.
 namespace voice_continuation_cases {
 static Program program(const std::string& suffix="@k@e",bool timed=false,bool three=false){
     Program p;historyVoice(p,"continuation_first");fontText(p,"FIRST"+suffix,1,0);
@@ -19,6 +19,22 @@ static std::string reachVoice(Fixture& f,std::string s,uint64_t& time){
 static std::string end(Fixture& f,std::string s,uint64_t& time){
     auto id=std::to_string(uint64_t(number(audioChannel(s,"voice"),"id")));
     s=f.command("audioEnded",("voice "+id).c_str());return step(f,s,time);
+}
+static void separateLinesWaitForInput(){
+    Program p;
+    historyVoice(p,"line_a");fontText(p,"FIRST@k@e",1,1);
+    historyVoice(p,"line_b");fontText(p,"SECOND",1,2);p.op(0xf4);
+    Fixture f(std::move(p));uint64_t time=0;f.command("textSpeed","0");
+    auto s=f.command("action","start");
+    check(waiting(s,"input")&&s.find("FIRST")!=std::string::npos&&s.find("SECOND")==std::string::npos&&
+          audioChannel(s,"voice").find("line_a.hw")!=std::string::npos,"a completed @k@e line presents only its own text and voice");
+    s=end(f,s,time);
+    check(waiting(s,"input")&&boolean(s,"cursor")&&!boolean(s,"pageCursor")&&s.find("SECOND")==std::string::npos,
+          "voice completion alone does not advance a line");
+    s=f.command("advance");
+    check(waiting(s,"input")&&boolean(s,"pageCursor")&&s.find("FIRST\\u000aSECOND")!=std::string::npos&&
+          audioChannel(s,"voice").find("line_b.hw")!=std::string::npos,"one tap presents the reply and its voice");
+    f.passed=true;
 }
 static void noInputAndCompletionOrder(){
     Fixture f(program("@k@e",true));uint64_t time=0;auto s=reachVoice(f,f.command("action","start"),time);
@@ -69,5 +85,5 @@ static void manualRevealAndLoadReset(){
     s=f.command("load","2");check(waiting(s,"input")&&audioChannel(s,"voice").find("continuation_second.hw")!=std::string::npos,"load discards pending operation before restoring saved voice");
     s=end(f,s,time);check(waiting(s,"input")&&audioChannel(s,"voice").find("continuation_first.hw")==std::string::npos,"loaded completion never resurrects a deferred clip");f.passed=true;
 }
-static void run(){noInputAndCompletionOrder();userAdvanceAndSkipRemainImmediate();multipleClipsPauseAndHistory();completedVoiceAndTitleCancel();manualRevealAndLoadReset();}
+static void run(){separateLinesWaitForInput();noInputAndCompletionOrder();userAdvanceAndSkipRemainImmediate();multipleClipsPauseAndHistory();completedVoiceAndTitleCancel();manualRevealAndLoadReset();}
 }

@@ -335,6 +335,14 @@ final class Player:UIViewController,UIGestureRecognizerDelegate {
         canvas.refresh()
     }
     @objc func swipe(_ g:UIPanGestureRecognizer) {
+        // A refused save preview has no panel to finish, but still owns this swipe.
+        defer {
+            if [.ended,.cancelled,.failed].contains(g.state) { opening = ReaderPull() }
+        }
+        if g.state != .began && opening.page != nil {
+            dragReader(g,delta:g.translation(in:canvas))
+            return
+        }
         guard scene.str("scene") == "play", !scene.row("inputRegion").flag("active"), controls.isEmpty,
               !canvas.hideText, scene.row("movie").isEmpty, scene.row("transition").isEmpty else { return }
         let d = g.translation(in:canvas)

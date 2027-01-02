@@ -33,7 +33,6 @@ extension Player {
         panel.transform = CGAffineTransform(translationX:position.x,y:position.y)
         if [.ended,.cancelled,.failed].contains(gesture.state) {
             let accepted = gesture.state == .ended && opening.accepted
-            opening = ReaderPull()
             finishPull(page,opening:true,commit:accepted)
         }
     }
@@ -60,6 +59,9 @@ extension Player {
         return true
     }
     @objc private func dragPanel(_ g:UIPanGestureRecognizer) {
+        defer {
+            if [.ended,.cancelled,.failed].contains(g.state) { closing = ReaderPull() }
+        }
         guard let panel, panel === g.view, (panel as? HistoryPanel)?.restoring != true, let page = ReaderPull.Page(rawValue:panelID) else { return }
         let delta = g.translation(in:view)
         if g.state == .began { closing = ReaderPull(); closingOrigin = .zero }
@@ -76,7 +78,6 @@ extension Player {
         panel.transform = CGAffineTransform(translationX:position.x,y:position.y)
         if [.ended,.cancelled,.failed].contains(g.state) {
             let accepted = g.state == .ended && closing.accepted
-            closing = ReaderPull()
             finishPull(page,opening:false,commit:accepted)
         }
     }
